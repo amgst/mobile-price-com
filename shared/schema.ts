@@ -76,6 +76,31 @@ export type Brand = typeof brands.$inferSelect;
 export type InsertMobile = z.infer<typeof insertMobileSchema>;
 export type Mobile = typeof mobiles.$inferSelect;
 
+export const blogPosts = pgTable("blog_posts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  metaDescription: text("meta_description").notNull(),
+  excerpt: text("excerpt").notNull(),
+  coverImage: text("cover_image").notNull(),
+  content: jsonb("content").$type<{
+    type: "heading" | "paragraph" | "list";
+    text?: string;
+    items?: string[];
+  }[]>().notNull(),
+  tags: jsonb("tags").$type<string[]>().notNull(),
+  publishedAt: timestamp("published_at").defaultNow(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertBlogPostSchema = createInsertSchema(blogPosts).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertBlogPost = z.infer<typeof insertBlogPostSchema>;
+export type BlogPost = typeof blogPosts.$inferSelect;
+
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   username: text("username").notNull().unique(),

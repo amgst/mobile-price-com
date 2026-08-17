@@ -120,6 +120,26 @@ function generateBreadcrumbSchema(
   };
 }
 
+function generateBlogPostingSchema(post: any, baseUrl: string) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: post.title,
+    description: post.metaDescription,
+    image: [post.coverImage],
+    datePublished: post.publishedAt
+      ? new Date(post.publishedAt).toISOString()
+      : new Date().toISOString(),
+    author: { "@type": "Organization", name: "MobilePrices.pk" },
+    publisher: {
+      "@type": "Organization",
+      name: "MobilePrices.pk",
+      logo: { "@type": "ImageObject", url: `${baseUrl}/logo.png` },
+    },
+    mainEntityOfPage: { "@type": "WebPage", "@id": `${baseUrl}/blog/${post.slug}` },
+  };
+}
+
 function generateCollectionPageSchema(brand: any, mobiles: any[], baseUrl: string) {
   return {
     "@context": "https://schema.org",
@@ -155,6 +175,47 @@ async function resolveHeadTags(reqPath: string): Promise<HeadTags | null> {
 
   if (segments.length === 0) return null;
   if (RESERVED_TOP_LEVEL_PATHS.has(segments[0])) return null;
+
+  if (segments[0] === "blog") {
+    if (segments.length === 1) {
+      return {
+        title: "Mobile Phone Blog - Buying Guides & Comparisons | Mobile Price",
+        description:
+          "Daily updated guides, comparisons, and buying advice for mobile phones in Pakistan.",
+        canonical: `${baseUrl}/blog`,
+        ogImage: `${baseUrl}/images/og-default.jpg`,
+        jsonLd: [],
+      };
+    }
+
+    if (segments.length === 2) {
+      const post = await storage.getBlogPostBySlug(segments[1]);
+      if (!post) return null;
+
+      const canonical = `${baseUrl}/blog/${post.slug}`;
+      return {
+        title: `${post.title} | Mobile Price Blog`,
+        description: post.metaDescription,
+        canonical,
+        // data: URIs aren't valid og:image values for social crawlers, so fall back to the site default
+        ogImage: post.coverImage.startsWith("http")
+          ? post.coverImage
+          : `${baseUrl}/images/og-default.jpg`,
+        jsonLd: [
+          generateBlogPostingSchema(post, baseUrl),
+          generateBreadcrumbSchema(
+            [
+              { label: "Blog", href: "/blog" },
+              { label: post.title, href: `/blog/${post.slug}` },
+            ],
+            baseUrl,
+          ),
+        ],
+      };
+    }
+
+    return null;
+  }
 
   if (segments.length === 2) {
     const [brandSlug, mobileSlug] = segments;

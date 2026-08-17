@@ -8,7 +8,7 @@ export interface SitemapEntry {
   priority: number;
 }
 
-export function generateSitemapEntries(mobiles: any[], brands: any[]): SitemapEntry[] {
+export function generateSitemapEntries(mobiles: any[], brands: any[], blogPosts: any[] = []): SitemapEntry[] {
   const baseUrl = 'https://mobile-price.com';
   const entries: SitemapEntry[] = [];
   
@@ -40,6 +40,23 @@ export function generateSitemapEntries(mobiles: any[], brands: any[]): SitemapEn
     });
   });
   
+  // Blog index + posts
+  entries.push({
+    loc: `${baseUrl}/blog`,
+    lastmod: new Date().toISOString(),
+    changefreq: 'daily',
+    priority: 0.7
+  });
+
+  blogPosts.forEach(post => {
+    entries.push({
+      loc: `${baseUrl}/blog/${post.slug}`,
+      lastmod: post.publishedAt ? new Date(post.publishedAt).toISOString() : new Date().toISOString(),
+      changefreq: 'monthly',
+      priority: 0.6
+    });
+  });
+
   // Static pages
   const staticPages = [
     { path: '/brands', priority: 0.7 },

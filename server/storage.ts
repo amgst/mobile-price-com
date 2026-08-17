@@ -1,4 +1,4 @@
-import { type User, type InsertUser, type Brand, type InsertBrand, type Mobile, type InsertMobile, users, brands, mobiles } from "../shared/schema.js";
+import { type User, type InsertUser, type Brand, type InsertBrand, type Mobile, type InsertMobile, type BlogPost, type InsertBlogPost, users, brands, mobiles, blogPosts } from "../shared/schema.js";
 import { eq, ilike, or, and, gte, lte, asc, desc, sql, type SQL } from "drizzle-orm";
 import { db } from "./db.js";
 
@@ -37,6 +37,13 @@ export interface IStorage {
   createMobile(mobile: InsertMobile): Promise<Mobile>;
   updateMobile(id: string, mobile: Partial<InsertMobile>): Promise<Mobile>;
   deleteMobile(id: string): Promise<void>;
+
+  // Blog operations
+  getAllBlogPosts(): Promise<BlogPost[]>;
+  getBlogPostBySlug(slug: string): Promise<BlogPost | undefined>;
+  getRecentBlogPostTitles(limit: number): Promise<string[]>;
+  createBlogPost(post: InsertBlogPost): Promise<BlogPost>;
+  deleteBlogPost(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -445,6 +452,34 @@ export class DatabaseStorage implements IStorage {
 
   async deleteMobile(id: string): Promise<void> {
     await db.delete(mobiles).where(eq(mobiles.id, id));
+  }
+
+  // Blog operations
+  async getAllBlogPosts(): Promise<BlogPost[]> {
+    return await db.select().from(blogPosts).orderBy(desc(blogPosts.publishedAt));
+  }
+
+  async getBlogPostBySlug(slug: string): Promise<BlogPost | undefined> {
+    const [post] = await db.select().from(blogPosts).where(eq(blogPosts.slug, slug));
+    return post;
+  }
+
+  async getRecentBlogPostTitles(limit: number): Promise<string[]> {
+    const rows = await db
+      .select({ title: blogPosts.title })
+      .from(blogPosts)
+      .orderBy(desc(blogPosts.publishedAt))
+      .limit(limit);
+    return rows.map((row) => row.title);
+  }
+
+  async createBlogPost(post: InsertBlogPost): Promise<BlogPost> {
+    const [newPost] = await db.insert(blogPosts).values(post as any).returning();
+    return newPost;
+  }
+
+  async deleteBlogPost(id: string): Promise<void> {
+    await db.delete(blogPosts).where(eq(blogPosts.id, id));
   }
 }
 

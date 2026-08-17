@@ -25,6 +25,7 @@ export function Header() {
     { label: "Brands", href: "/brands" },
     { label: "Compare", href: "/compare" },
     { label: "Latest", href: "/?filter=latest" },
+    { label: "Blog", href: "/blog" },
   ];
 
   return (

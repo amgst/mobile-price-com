@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { SafeImage } from "@/components/ui/safe-image";
 import { Input } from "@/components/ui/input";
-import { Plus, Edit, Trash2, Eye, Download, Search } from "lucide-react";
+import { Plus, Edit, Trash2, Eye, Download, Search, FileText } from "lucide-react";
 import { Link } from "wouter";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -149,6 +149,12 @@ export default function Admin() {
               <Button variant="outline">
                 <Plus className="w-4 h-4 mr-2" />
                 Import Data
+              </Button>
+            </Link>
+            <Link href="/admin/blog">
+              <Button variant="outline">
+                <FileText className="w-4 h-4 mr-2" />
+                Blog
               </Button>
             </Link>
             <Link href="/export">

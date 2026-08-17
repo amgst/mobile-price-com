@@ -87,6 +87,31 @@ interface OrganizationSchema {
   sameAs: string[];
 }
 
+interface ArticleSchema {
+  "@context": "https://schema.org";
+  "@type": "BlogPosting";
+  headline: string;
+  description: string;
+  image: string[];
+  datePublished: string;
+  author: {
+    "@type": "Organization";
+    name: string;
+  };
+  publisher: {
+    "@type": "Organization";
+    name: string;
+    logo: {
+      "@type": "ImageObject";
+      url: string;
+    };
+  };
+  mainEntityOfPage: {
+    "@type": "WebPage";
+    "@id": string;
+  };
+}
+
 interface CollectionPageSchema {
   "@context": "https://schema.org";
   "@type": "CollectionPage";
@@ -231,6 +256,43 @@ export function generateFAQSchema(mobile: any): FAQSchema {
         }
       }
     ]
+  };
+}
+
+export function generateArticleSchema(post: {
+  title: string;
+  metaDescription: string;
+  coverImage: string;
+  publishedAt: string | Date;
+  slug: string;
+}): ArticleSchema {
+  const baseUrl = import.meta.env.VITE_SITE_URL || "https://mobileprices.pk";
+  const publishedDate =
+    typeof post.publishedAt === "string" ? post.publishedAt : post.publishedAt.toISOString();
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: post.title,
+    description: post.metaDescription,
+    image: [post.coverImage],
+    datePublished: publishedDate,
+    author: {
+      "@type": "Organization",
+      name: "MobilePrices.pk",
+    },
+    publisher: {
+      "@type": "Organization",
+      name: "MobilePrices.pk",
+      logo: {
+        "@type": "ImageObject",
+        url: `${baseUrl}/logo.png`,
+      },
+    },
+    mainEntityOfPage: {
+      "@type": "WebPage",
+      "@id": `${baseUrl}/blog/${post.slug}`,
+    },
   };
 }
 

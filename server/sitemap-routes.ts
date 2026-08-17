@@ -6,12 +6,15 @@ export function registerSitemapRoutes(app: Express) {
   // XML Sitemap endpoint
   app.get('/sitemap.xml', async (req: Request, res: Response) => {
     try {
-      // Get all mobiles and brands from storage
-      const mobiles = await storage.getAllMobiles();
-      const brands = await storage.getAllBrands();
-      
+      // Get all mobiles, brands, and blog posts from storage
+      const [mobiles, brands, blogPosts] = await Promise.all([
+        storage.getAllMobiles(),
+        storage.getAllBrands(),
+        storage.getAllBlogPosts(),
+      ]);
+
       // Generate sitemap entries
-      const entries = generateSitemapEntries(mobiles, brands);
+      const entries = generateSitemapEntries(mobiles, brands, blogPosts);
       
       // Generate XML
       const xml = generateSitemapXML(entries);

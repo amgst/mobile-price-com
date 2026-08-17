@@ -14,6 +14,7 @@ export function Footer() {
     { name: "Latest Mobiles", href: "/?filter=latest" },
     { name: "Price Comparison", href: "/compare" },
     { name: "Buying Guide", href: "/guide" },
+    { name: "Blog", href: "/blog" },
     { name: "Contact Us", href: "/contact" },
   ];
 

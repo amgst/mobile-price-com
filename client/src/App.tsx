@@ -15,7 +15,10 @@ import Search from "@/pages/search";
 import Compare from "@/pages/compare";
 import Admin from "@/pages/admin";
 import AdminImport from "@/pages/AdminImport";
+import AdminBlog from "@/pages/AdminBlog";
 import AdminLogin from "@/pages/admin-login";
+import Blog from "@/pages/blog";
+import BlogPost from "@/pages/blog-post";
 import Export from "@/pages/export";
 import Reviews from "@/pages/reviews";
 import Guide from "@/pages/guide";
@@ -38,8 +41,11 @@ function Router() {
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/sitemap" component={Sitemap} />
+      <Route path="/blog" component={Blog} />
+      <Route path="/blog/:slug" component={BlogPost} />
       <Route path="/admin" component={Admin} />
       <Route path="/admin/import" component={AdminImport} />
+      <Route path="/admin/blog" component={AdminBlog} />
       <Route path="/admin/login" component={AdminLogin} />
       <Route path="/export" component={Export} />
       <Route path="/:brand" component={BrandCategory} />

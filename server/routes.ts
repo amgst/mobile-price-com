@@ -4,6 +4,7 @@ import { storage } from "./storage.js";
 import { setupAIAnalysisRoutes } from "./ai-analysis-routes.js";
 import { registerSitemapRoutes } from "./sitemap-routes.js";
 import { registerExportRoutes } from "./export-routes.js";
+import { registerBlogRoutes } from "./blog-routes.js";
 import { insertBrandSchema, insertMobileSchema } from "../shared/schema.js";
 import { aiService } from "./ai-service.js";
 import { 
@@ -84,7 +85,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   // Protect all admin routes
   app.use('/api/admin', requireJWTAuth);
-  
+
+  // Blog routes (public GET/POST cron + protected admin routes above the gate)
+  registerBlogRoutes(app);
+
   // Brands API
   app.get("/api/brands", async (req, res) => {
     try {

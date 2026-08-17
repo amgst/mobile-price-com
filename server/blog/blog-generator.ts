@@ -31,17 +31,30 @@ const FALLBACK_TOPICS = [
   "How RAM and Storage Affect Everyday Phone Performance",
 ];
 
+// Abstracts the lookups generateBlogPost needs so it can run against either
+// the Express `storage` singleton or a standalone DB connection (e.g. a
+// Netlify function, which can't share Express's connection lifecycle) —
+// same pattern as HeadTagsDataSource in server/seo-render.ts.
+export interface BlogGeneratorDataSource {
+  getRecentBlogPostTitles(limit: number): Promise<string[]>;
+  getFeaturedMobiles(): Promise<any[]>;
+  getBlogPostBySlug(slug: string): Promise<{ slug: string } | undefined>;
+}
+
 function isAIAvailable(): boolean {
   return !!openai;
 }
 
-async function isAvailableSlug(slug: string): Promise<string> {
-  const existing = await storage.getBlogPostBySlug(slug);
+async function isAvailableSlug(slug: string, dataSource: BlogGeneratorDataSource): Promise<string> {
+  const existing = await dataSource.getBlogPostBySlug(slug);
   if (!existing) return slug;
   return `${slug}-${Date.now().toString(36)}`;
 }
 
-async function generateWithAI(recentTitles: string[]): Promise<InsertBlogPost> {
+async function generateWithAI(
+  recentTitles: string[],
+  dataSource: BlogGeneratorDataSource,
+): Promise<InsertBlogPost> {
   if (!openai) throw new Error("OpenAI not configured");
 
   const avoidList = recentTitles.length
@@ -107,7 +120,7 @@ Return JSON with:
   const coverImage = b64 ? `data:image/png;base64,${b64}` : PRODUCT_IMAGE_PLACEHOLDER_DATA_URI;
 
   const finalTitle: string = article.title || title;
-  const slug = await isAvailableSlug(slugify(finalTitle));
+  const slug = await isAvailableSlug(slugify(finalTitle), dataSource);
 
   const content: ContentBlock[] = Array.isArray(article.content) && article.content.length
     ? article.content
@@ -124,13 +137,16 @@ Return JSON with:
   };
 }
 
-async function generateFallback(recentTitles: string[]): Promise<InsertBlogPost> {
+async function generateFallback(
+  recentTitles: string[],
+  dataSource: BlogGeneratorDataSource,
+): Promise<InsertBlogPost> {
   const unused = FALLBACK_TOPICS.filter((t) => !recentTitles.includes(t));
   const topic = unused.length
     ? unused[Math.floor(Math.random() * unused.length)]
     : FALLBACK_TOPICS[Math.floor(Math.random() * FALLBACK_TOPICS.length)];
 
-  const featured = await storage.getFeaturedMobiles();
+  const featured = await dataSource.getFeaturedMobiles();
   const highlights = featured.slice(0, 4);
 
   const content: ContentBlock[] = [
@@ -160,7 +176,7 @@ async function generateFallback(recentTitles: string[]): Promise<InsertBlogPost>
     },
   ];
 
-  const slug = await isAvailableSlug(slugify(topic));
+  const slug = await isAvailableSlug(slugify(topic), dataSource);
 
   return {
     slug,
@@ -173,17 +189,19 @@ async function generateFallback(recentTitles: string[]): Promise<InsertBlogPost>
   };
 }
 
-export async function generateBlogPost(): Promise<InsertBlogPost> {
-  const recentTitles = await storage.getRecentBlogPostTitles(15);
+export async function generateBlogPost(
+  dataSource: BlogGeneratorDataSource = storage,
+): Promise<InsertBlogPost> {
+  const recentTitles = await dataSource.getRecentBlogPostTitles(15);
 
   if (!isAIAvailable()) {
-    return generateFallback(recentTitles);
+    return generateFallback(recentTitles, dataSource);
   }
 
   try {
-    return await generateWithAI(recentTitles);
+    return await generateWithAI(recentTitles, dataSource);
   } catch (error) {
     console.error("AI blog generation failed, using fallback:", error);
-    return generateFallback(recentTitles);
+    return generateFallback(recentTitles, dataSource);
   }
 }

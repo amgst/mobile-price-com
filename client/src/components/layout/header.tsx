@@ -25,12 +25,9 @@ export function Header() {
     { label: "Brands", href: "/brands" },
     { label: "Compare", href: "/compare" },
     { label: "Latest", href: "/?filter=latest" },
-<<<<<<< HEAD
     { label: "Blog", href: "/blog" },
-=======
     { label: "Used Phones", href: "/used-phones" },
     { label: "Sell Phone", href: "/sell" },
->>>>>>> 578bef4285c5b1a744cdf4cd5e304acd6f34530f
   ];
 
   return (

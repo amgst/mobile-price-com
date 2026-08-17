@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-import { type User, type InsertUser, type Brand, type InsertBrand, type Mobile, type InsertMobile, type BlogPost, type InsertBlogPost, users, brands, mobiles, blogPosts } from "../shared/schema.js";
-=======
-import { type User, type InsertUser, type Brand, type InsertBrand, type Mobile, type InsertMobile, type UsedListing, type InsertUsedListing, users, brands, mobiles, usedListings } from "../shared/schema.js";
->>>>>>> 578bef4285c5b1a744cdf4cd5e304acd6f34530f
+import { type User, type InsertUser, type Brand, type InsertBrand, type Mobile, type InsertMobile, type BlogPost, type InsertBlogPost, type UsedListing, type InsertUsedListing, users, brands, mobiles, blogPosts, usedListings } from "../shared/schema.js";
 import { eq, ilike, or, and, gte, lte, asc, desc, sql, type SQL } from "drizzle-orm";
 import { db } from "./db.js";
 
@@ -42,14 +38,13 @@ export interface IStorage {
   updateMobile(id: string, mobile: Partial<InsertMobile>): Promise<Mobile>;
   deleteMobile(id: string): Promise<void>;
 
-<<<<<<< HEAD
   // Blog operations
   getAllBlogPosts(): Promise<BlogPost[]>;
   getBlogPostBySlug(slug: string): Promise<BlogPost | undefined>;
   getRecentBlogPostTitles(limit: number): Promise<string[]>;
   createBlogPost(post: InsertBlogPost): Promise<BlogPost>;
   deleteBlogPost(id: string): Promise<void>;
-=======
+
   // Used listing operations
   getApprovedUsedListings(filters?: { brand?: string; city?: string; search?: string }): Promise<UsedListing[]>;
   getApprovedUsedListingById(id: string): Promise<UsedListing | undefined>;
@@ -57,7 +52,6 @@ export interface IStorage {
   createUsedListing(listing: InsertUsedListing): Promise<UsedListing>;
   updateUsedListingStatus(id: string, status: string): Promise<UsedListing>;
   deleteUsedListing(id: string): Promise<void>;
->>>>>>> 578bef4285c5b1a744cdf4cd5e304acd6f34530f
 }
 
 export class DatabaseStorage implements IStorage {
@@ -468,7 +462,6 @@ export class DatabaseStorage implements IStorage {
     await db.delete(mobiles).where(eq(mobiles.id, id));
   }
 
-<<<<<<< HEAD
   // Blog operations
   async getAllBlogPosts(): Promise<BlogPost[]> {
     return await db.select().from(blogPosts).orderBy(desc(blogPosts.publishedAt));
@@ -495,7 +488,8 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBlogPost(id: string): Promise<void> {
     await db.delete(blogPosts).where(eq(blogPosts.id, id));
-=======
+  }
+
   // Used listing operations
   async getApprovedUsedListings(filters?: { brand?: string; city?: string; search?: string }): Promise<UsedListing[]> {
     const conditions = [eq(usedListings.status, "approved")];
@@ -552,7 +546,6 @@ export class DatabaseStorage implements IStorage {
 
   async deleteUsedListing(id: string): Promise<void> {
     await db.delete(usedListings).where(eq(usedListings.id, id));
->>>>>>> 578bef4285c5b1a744cdf4cd5e304acd6f34530f
   }
 }
 

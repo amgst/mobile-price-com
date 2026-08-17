@@ -11,10 +11,7 @@
   },
   "functions": {
     "api/index.ts": {
-      "maxDuration": 60
+      "maxDuration": 30
     }
-  },
-  "crons": [
-    { "path": "/api/cron/generate-blog", "schedule": "0 6 * * *" }
-  ]
+  }
 }

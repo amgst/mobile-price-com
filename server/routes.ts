@@ -3,12 +3,8 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage.js";
 import { registerSitemapRoutes } from "./sitemap-routes.js";
 import { registerExportRoutes } from "./export-routes.js";
-<<<<<<< HEAD
 import { registerBlogRoutes } from "./blog-routes.js";
-import { insertBrandSchema, insertMobileSchema } from "../shared/schema.js";
-=======
 import { insertBrandSchema, insertMobileSchema, insertUsedListingSchema } from "../shared/schema.js";
->>>>>>> 578bef4285c5b1a744cdf4cd5e304acd6f34530f
 import { aiService } from "./ai-service.js";
 import { createPresignedUpload, uploadBufferToR2 } from "./r2.js";
 import { 

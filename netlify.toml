@@ -29,6 +29,9 @@
 [functions]
   node_bundler = "esbuild"
 
+[functions."scheduled-blog"]
+  schedule = "0 6 * * *"
+
 [[headers]]
   for = "/api/*"
   [headers.values]

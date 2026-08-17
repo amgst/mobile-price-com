@@ -4,12 +4,13 @@ const { Pool } = pkg;
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../shared/schema.ts";
 import { eq, like, ilike, or, and, sql, desc } from "drizzle-orm";
-import { brands, mobiles, users, usedListings, insertUsedListingSchema, insertMobileSchema, insertBrandSchema } from "../../shared/schema.ts";
+import { brands, mobiles, users, usedListings, blogPosts, insertUsedListingSchema, insertMobileSchema, insertBrandSchema } from "../../shared/schema.ts";
 import { generateSitemapEntries, generateSitemapXML } from "../../client/src/components/seo/sitemap-generator.js";
 import jwt from 'jsonwebtoken';
 import { createPresignedUpload, uploadBufferToR2 } from "../../server/r2.ts";
 import { aiService } from "../../server/ai-service.ts";
 import { extractDraftFromUrl, mirrorImagesToR2 } from "../../server/data-import/url-import-service.ts";
+import { generateBlogPost, type BlogGeneratorDataSource } from "../../server/blog/blog-generator.ts";
 
 // Database connection
 const createDbConnection = () => {
@@ -190,6 +191,21 @@ export const handler: Handler = async (event, context) => {
       return response(200, featuredMobiles);
     }
 
+    // Blog (public)
+    if (path === '/blog' && method === 'GET') {
+      const posts = await db.select().from(blogPosts).orderBy(desc(blogPosts.publishedAt));
+      return response(200, posts);
+    }
+
+    if (path.startsWith('/blog/') && method === 'GET') {
+      const slug = path.split('/')[2];
+      const [post] = await db.select().from(blogPosts).where(eq(blogPosts.slug, slug)).limit(1);
+      if (!post) {
+        return response(404, { message: 'Blog post not found' });
+      }
+      return response(200, post);
+    }
+
     // Image upload signing (public - used by the sell-your-phone form)
     if (path === '/uploads/sign' && method === 'POST') {
       const body = JSON.parse(event.body || '{}');
@@ -360,6 +376,42 @@ Crawl-delay: 1`;
 
     if (path.startsWith('/admin/') && !isAuthenticated) {
       return response(401, { message: 'Unauthorized' });
+    }
+
+    // Blog (admin) — generate a new post now (also called by the scheduled function)
+    if (path === '/admin/blog/generate' && method === 'POST') {
+      try {
+        const blogDataSource: BlogGeneratorDataSource = {
+          async getRecentBlogPostTitles(limit) {
+            const rows = await db
+              .select({ title: blogPosts.title })
+              .from(blogPosts)
+              .orderBy(desc(blogPosts.publishedAt))
+              .limit(limit);
+            return rows.map((row) => row.title);
+          },
+          async getFeaturedMobiles() {
+            return await db.select().from(mobiles).limit(8);
+          },
+          async getBlogPostBySlug(slug) {
+            const [post] = await db.select().from(blogPosts).where(eq(blogPosts.slug, slug));
+            return post;
+          },
+        };
+        const draft = await generateBlogPost(blogDataSource);
+        const [newPost] = await db.insert(blogPosts).values(draft as any).returning();
+        return response(200, newPost);
+      } catch (error: any) {
+        console.error('Blog generation failed:', error);
+        return response(500, { message: error.message || 'Failed to generate blog post' });
+      }
+    }
+
+    // Blog (admin) — delete a post
+    if (path.startsWith('/admin/blog/') && method === 'DELETE') {
+      const postId = path.split('/')[3];
+      await db.delete(blogPosts).where(eq(blogPosts.id, postId));
+      return response(204, null);
     }
 
     // AI marketing content for an existing mobile

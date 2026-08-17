@@ -7,11 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { SafeImage } from "@/components/ui/safe-image";
 import { Input } from "@/components/ui/input";
-<<<<<<< HEAD
-import { Plus, Edit, Trash2, Eye, Download, Search, FileText } from "lucide-react";
-=======
-import { Plus, Edit, Trash2, Eye, Download, Search, Check, X, MapPin, Phone } from "lucide-react";
->>>>>>> 578bef4285c5b1a744cdf4cd5e304acd6f34530f
+import { Plus, Edit, Trash2, Eye, Download, Search, FileText, Check, X, MapPin, Phone } from "lucide-react";
 import { Link } from "wouter";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";

@@ -4,7 +4,7 @@ const { Pool } = pkg;
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../shared/schema.ts";
 import { eq, and } from "drizzle-orm";
-import { brands, mobiles } from "../../shared/schema.ts";
+import { brands, mobiles, blogPosts } from "../../shared/schema.ts";
 import { injectSeoTags, type HeadTagsDataSource } from "../../server/seo-render.ts";
 
 // Every page route (product pages, brand pages, everything else /* falls
@@ -67,6 +67,10 @@ export const handler: Handler = async (event) => {
       },
       async getMobilesByBrand(brandSlug) {
         return await db.select().from(mobiles).where(eq(mobiles.brand, brandSlug));
+      },
+      async getBlogPostBySlug(slug) {
+        const [post] = await db.select().from(blogPosts).where(eq(blogPosts.slug, slug));
+        return post;
       },
     };
 

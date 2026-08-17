@@ -44,14 +44,11 @@ function Router() {
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/sitemap" component={Sitemap} />
-<<<<<<< HEAD
       <Route path="/blog" component={Blog} />
       <Route path="/blog/:slug" component={BlogPost} />
-=======
       <Route path="/sell" component={Sell} />
       <Route path="/used-phones" component={UsedPhones} />
       <Route path="/used-phones/:id" component={UsedPhoneDetail} />
->>>>>>> 578bef4285c5b1a744cdf4cd5e304acd6f34530f
       <Route path="/admin" component={Admin} />
       <Route path="/admin/import" component={AdminImport} />
       <Route path="/admin/blog" component={AdminBlog} />

@@ -187,6 +187,7 @@ export interface HeadTagsDataSource {
   getMobileBySlug(brandSlug: string, mobileSlug: string): Promise<any>;
   getBrandBySlug(brandSlug: string): Promise<any>;
   getMobilesByBrand(brandSlug: string): Promise<any[]>;
+  getBlogPostBySlug(slug: string): Promise<any>;
 }
 
 export async function resolveHeadTags(
@@ -212,7 +213,7 @@ export async function resolveHeadTags(
     }
 
     if (segments.length === 2) {
-      const post = await storage.getBlogPostBySlug(segments[1]);
+      const post = await dataSource.getBlogPostBySlug(segments[1]);
       if (!post) return null;
 
       const canonical = `${baseUrl}/blog/${post.slug}`;

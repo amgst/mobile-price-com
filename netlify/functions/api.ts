@@ -3,10 +3,13 @@ import pkg from "pg";
 const { Pool } = pkg;
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../shared/schema.ts";
-import { eq, like, or, and, sql } from "drizzle-orm";
-import { brands, mobiles, users } from "../../shared/schema.ts";
+import { eq, like, ilike, or, and, sql, desc } from "drizzle-orm";
+import { brands, mobiles, users, usedListings, insertUsedListingSchema, insertMobileSchema, insertBrandSchema } from "../../shared/schema.ts";
 import { generateSitemapEntries, generateSitemapXML } from "../../client/src/components/seo/sitemap-generator.js";
 import jwt from 'jsonwebtoken';
+import { createPresignedUpload, uploadBufferToR2 } from "../../server/r2.ts";
+import { aiService } from "../../server/ai-service.ts";
+import { extractDraftFromUrl, mirrorImagesToR2 } from "../../server/data-import/url-import-service.ts";
 
 // Database connection
 const createDbConnection = () => {
@@ -81,7 +84,10 @@ export const handler: Handler = async (event, context) => {
     return response(200, {});
   }
 
-  const path = event.path.replace('/.netlify/functions/api', '');
+  // Requests arrive either directly (/.netlify/functions/api/brands) or proxied
+  // via the /api/* redirect, where event.path keeps the original /api/brands —
+  // strip whichever prefix is present so both entry points route identically.
+  const path = event.path.replace('/.netlify/functions/api', '').replace(/^\/api(?=\/|$)/, '');
   const method = event.httpMethod;
   
   console.log('Processing request:', { path, method });
@@ -93,7 +99,22 @@ export const handler: Handler = async (event, context) => {
 
     // Routes
     if (path === '/brands' && method === 'GET') {
-      const allBrands = await db.select().from(brands);
+      // Include the real number of phones per brand, matching the Express server.
+      const allBrands = await db
+        .select({
+          id: brands.id,
+          name: brands.name,
+          slug: brands.slug,
+          logo: brands.logo,
+          description: brands.description,
+          isVisible: brands.isVisible,
+          createdAt: brands.createdAt,
+          phoneCount: sql<string>`CAST(COUNT(${mobiles.id}) AS TEXT)`.as('phoneCount'),
+        })
+        .from(brands)
+        .leftJoin(mobiles, eq(brands.slug, mobiles.brand))
+        .groupBy(brands.id, brands.name, brands.slug, brands.logo, brands.description, brands.isVisible, brands.createdAt)
+        .orderBy(brands.name);
       return response(200, allBrands);
     }
 
@@ -167,6 +188,72 @@ export const handler: Handler = async (event, context) => {
     if (path === '/featured' && method === 'GET') {
       const featuredMobiles = await db.select().from(mobiles).limit(6);
       return response(200, featuredMobiles);
+    }
+
+    // Image upload signing (public - used by the sell-your-phone form)
+    if (path === '/uploads/sign' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      if (!body.fileName || !body.contentType) {
+        return response(400, { message: 'fileName and contentType are required' });
+      }
+      try {
+        const result = await createPresignedUpload(body.fileName, body.contentType);
+        return response(200, result);
+      } catch (error: any) {
+        return response(500, { message: error.message || 'Failed to sign upload' });
+      }
+    }
+
+    // Used listings (sell-your-phone marketplace)
+    if (path === '/listings' && method === 'GET') {
+      const brandParam = event.queryStringParameters?.brand;
+      const cityParam = event.queryStringParameters?.city;
+      const searchParam = event.queryStringParameters?.search;
+
+      const conditions = [eq(usedListings.status, 'approved')];
+      if (brandParam) conditions.push(ilike(usedListings.brand, brandParam));
+      if (cityParam) conditions.push(ilike(usedListings.city, `%${cityParam}%`));
+      if (searchParam) {
+        conditions.push(
+          or(
+            ilike(usedListings.brand, `%${searchParam}%`),
+            ilike(usedListings.model, `%${searchParam}%`),
+            ilike(usedListings.description, `%${searchParam}%`)
+          )!
+        );
+      }
+
+      const results = await db
+        .select()
+        .from(usedListings)
+        .where(and(...conditions))
+        .orderBy(desc(usedListings.createdAt));
+      return response(200, results);
+    }
+
+    if (path === '/listings' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      try {
+        const listingData = insertUsedListingSchema.parse(body);
+        const [newListing] = await db.insert(usedListings).values(listingData).returning();
+        return response(201, newListing);
+      } catch (error: any) {
+        return response(400, { message: 'Invalid listing data', error: error.message });
+      }
+    }
+
+    if (path.startsWith('/listings/') && method === 'GET') {
+      const listingId = path.split('/')[2];
+      const listing = await db
+        .select()
+        .from(usedListings)
+        .where(and(eq(usedListings.id, listingId), eq(usedListings.status, 'approved')))
+        .limit(1);
+
+      if (listing.length === 0) {
+        return response(404, { message: 'Listing not found' });
+      }
+      return response(200, listing[0]);
     }
 
     // Sitemap XML endpoint
@@ -275,6 +362,150 @@ Crawl-delay: 1`;
       return response(401, { message: 'Unauthorized' });
     }
 
+    // AI marketing content for an existing mobile
+    if (path === '/admin/ai/enhance-mobile' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      if (!body.mobileData) {
+        return response(400, { message: 'Mobile data is required' });
+      }
+      try {
+        const enhancement = await aiService.enhanceMobileData(body.mobileData);
+        return response(200, enhancement);
+      } catch (error: any) {
+        return response(500, { message: error.message || 'Failed to enhance mobile data' });
+      }
+    }
+
+    // AI detailed specs for an existing mobile
+    if (path === '/admin/ai/detailed-specs' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      if (!body.mobileData) {
+        return response(400, { message: 'Mobile data is required' });
+      }
+      try {
+        const detailedSpecs = await aiService.generateDetailedSpecs(body.mobileData);
+        return response(200, { specifications: detailedSpecs });
+      } catch (error: any) {
+        return response(500, { message: error.message || 'Failed to generate detailed specs' });
+      }
+    }
+
+    // Create mobile
+    if (path === '/admin/import/status' && method === 'GET') {
+      const [brandRows, mobileRows] = await Promise.all([
+        db.select({ count: sql<number>`count(*)` }).from(brands),
+        db.select({ count: sql<number>`count(*)` }).from(mobiles),
+      ]);
+      return response(200, {
+        totalBrands: Number(brandRows[0]?.count ?? 0),
+        totalMobiles: Number(mobileRows[0]?.count ?? 0),
+      });
+    }
+
+    // Import a mobile from an external page URL: fetch the page, extract specs with AI,
+    // and return an editable draft. Nothing is saved until the admin reviews and submits it.
+    if (path === '/admin/import/url' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      const url = typeof body.url === 'string' ? body.url.trim() : '';
+      if (!url) {
+        return response(400, { message: 'url is required' });
+      }
+      try {
+        const draft = await extractDraftFromUrl(url);
+
+        // Resolve the extracted brand against real brands, auto-creating one if needed.
+        let brandSlug = draft.brand;
+        const allBrands = await db.select().from(brands);
+        const matched = allBrands.find(
+          (b) => b.slug === brandSlug || b.name.toLowerCase() === brandSlug.replace(/-/g, ' ')
+        );
+        if (matched) {
+          brandSlug = matched.slug;
+        } else {
+          const brandName = brandSlug
+            .split('-')
+            .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+            .join(' ');
+          await db.insert(brands).values({
+            name: brandName,
+            slug: brandSlug,
+            logo: brandName.charAt(0),
+            phoneCount: '0',
+            description: `${brandName} mobile phones`,
+            isVisible: true,
+          });
+        }
+
+        const [existing] = await db
+          .select({ id: mobiles.id })
+          .from(mobiles)
+          .where(and(eq(mobiles.brand, brandSlug), eq(mobiles.slug, draft.slug)));
+
+        return response(200, {
+          ...draft,
+          brand: brandSlug,
+          alreadyExists: !!existing,
+          existingId: existing?.id ?? null,
+        });
+      } catch (error: any) {
+        console.error('URL import failed:', error);
+        return response(500, { message: error?.message || 'Failed to import from URL' });
+      }
+    }
+
+    // Copy externally-hosted images into our R2 bucket; returns source→R2 URL pairs.
+    if (path === '/admin/import/mirror-images' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      const urls = Array.isArray(body.urls) ? body.urls.filter((u: unknown) => typeof u === 'string') : [];
+      if (urls.length === 0) {
+        return response(400, { message: 'urls array is required' });
+      }
+      try {
+        const mirrored = await mirrorImagesToR2(urls);
+        return response(200, { mirrored });
+      } catch (error: any) {
+        console.error('Image mirroring failed:', error);
+        return response(500, { message: error?.message || 'Failed to copy images' });
+      }
+    }
+
+    if (path === '/admin/mobiles' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      try {
+        const mobileData = insertMobileSchema.parse(body);
+        const [newMobile] = await db.insert(mobiles).values(mobileData).returning();
+        return response(201, newMobile);
+      } catch (error: any) {
+        if (error?.name === 'ZodError') {
+          return response(400, { message: 'Invalid mobile data', errors: error.errors });
+        }
+        if (error?.code === '23505') {
+          return response(409, { message: 'Slug already exists. Please use a unique slug.' });
+        }
+        console.error('Failed to create mobile:', error);
+        return response(500, { message: error.message || 'Failed to create mobile' });
+      }
+    }
+
+    // Create brand
+    if (path === '/admin/brands' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      try {
+        const brandData = insertBrandSchema.parse(body);
+        const [newBrand] = await db.insert(brands).values(brandData).returning();
+        return response(201, newBrand);
+      } catch (error: any) {
+        if (error?.name === 'ZodError') {
+          return response(400, { message: 'Invalid brand data', errors: error.errors });
+        }
+        if (error?.code === '23505') {
+          return response(409, { message: 'Slug already exists. Please use a unique slug.' });
+        }
+        console.error('Failed to create brand:', error);
+        return response(500, { message: error.message || 'Failed to create brand' });
+      }
+    }
+
     // Update mobile
     if (path.startsWith('/admin/mobiles/') && method === 'PUT') {
       const mobileId = path.split('/')[3];
@@ -308,6 +539,156 @@ Crawl-delay: 1`;
     if (path.startsWith('/admin/brands/') && method === 'DELETE') {
       const brandId = path.split('/')[3];
       await db.delete(brands).where(eq(brands.id, brandId));
+      return response(204, null);
+    }
+
+    // List all used listings (any status) for moderation
+    if (path === '/admin/listings' && method === 'GET') {
+      const allListings = await db.select().from(usedListings).orderBy(desc(usedListings.createdAt));
+      return response(200, allListings);
+    }
+
+    // Admin-created listing (published immediately, no moderation queue)
+    if (path === '/admin/listings' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      try {
+        const listingData = insertUsedListingSchema.parse(body);
+        const [newListing] = await db.insert(usedListings).values({ ...listingData, status: 'approved' }).returning();
+        return response(201, newListing);
+      } catch (error: any) {
+        return response(400, { message: 'Invalid listing data', error: error.message });
+      }
+    }
+
+    // AI-assisted listing description
+    if (path === '/admin/ai/listing-description' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      if (!body.brand || !body.model || !body.condition) {
+        return response(400, { message: 'brand, model, and condition are required' });
+      }
+      try {
+        const description = await aiService.generateListingDescription({
+          brand: body.brand,
+          model: body.model,
+          condition: body.condition,
+          price: body.price,
+          city: body.city,
+        });
+        return response(200, { description });
+      } catch (error: any) {
+        return response(500, { message: error.message || 'Failed to generate description' });
+      }
+    }
+
+    // AI-generated listing photo
+    if (path === '/admin/ai/listing-image' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      if (!body.brand || !body.model || !body.condition) {
+        return response(400, { message: 'brand, model, and condition are required' });
+      }
+      try {
+        const { buffer, contentType } = await aiService.generateListingImage({
+          brand: body.brand,
+          model: body.model,
+          condition: body.condition,
+        });
+        const url = await uploadBufferToR2(buffer, contentType, 'png', 'used-listings');
+        return response(200, { url });
+      } catch (error: any) {
+        return response(500, { message: error.message || 'Failed to generate image' });
+      }
+    }
+
+    // One-shot: type a phone name, get a fully populated draft (specs + AI photo)
+    if (path === '/admin/ai/generate-mobile-draft' && method === 'POST') {
+      const body = JSON.parse(event.body || '{}');
+      const trimmedName = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!trimmedName) {
+        return response(400, { message: 'name is required' });
+      }
+
+      try {
+        const draft = await aiService.generateMobileDraft(trimmedName);
+
+        // Resolve the AI-suggested brand against real brands, auto-creating one if needed.
+        let brandSlug = draft.brand;
+        if (brandSlug) {
+          const allBrands = await db.select().from(brands);
+          const matched = allBrands.find(
+            (b) => b.slug === brandSlug || b.name.toLowerCase() === brandSlug.replace(/-/g, ' ')
+          );
+          if (matched) {
+            brandSlug = matched.slug;
+          } else {
+            const brandName = brandSlug
+              .split('-')
+              .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+              .join(' ');
+            await db.insert(brands).values({
+              name: brandName,
+              slug: brandSlug,
+              logo: brandName.charAt(0),
+              phoneCount: '0',
+              description: `${brandName} mobile phones`,
+              isVisible: true,
+            });
+          }
+        }
+
+        let imageUrl = '';
+        let carouselImages: string[] = [];
+        try {
+          const images = await aiService.generateMobileImages({ brand: brandSlug, model: draft.model });
+          carouselImages = await Promise.all(
+            images.map(({ buffer, contentType }) => uploadBufferToR2(buffer, contentType, 'jpg', 'mobiles'))
+          );
+          imageUrl = carouselImages[0] || '';
+        } catch (imageError) {
+          console.error('AI mobile photo generation skipped:', imageError);
+        }
+
+        const slug = trimmedName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+
+        return response(200, {
+          name: trimmedName,
+          slug,
+          brand: brandSlug,
+          model: draft.model,
+          releaseDate: draft.releaseDate,
+          price: draft.price,
+          shortSpecs: draft.shortSpecs,
+          specifications: draft.specifications,
+          dimensions: draft.dimensions,
+          buildMaterials: draft.buildMaterials,
+          imageUrl,
+          carouselImages,
+        });
+      } catch (error: any) {
+        return response(500, { message: error.message || 'Failed to generate mobile draft' });
+      }
+    }
+
+    // Update used listing status (approve/reject/sold)
+    if (path.startsWith('/admin/listings/') && method === 'PUT') {
+      const listingId = path.split('/')[3];
+      const body = JSON.parse(event.body || '{}');
+      if (!['pending', 'approved', 'rejected', 'sold'].includes(body.status)) {
+        return response(400, { message: 'Invalid status' });
+      }
+      const updatedListing = await db.update(usedListings)
+        .set({ status: body.status })
+        .where(eq(usedListings.id, listingId))
+        .returning();
+      return response(200, updatedListing[0]);
+    }
+
+    // Delete used listing
+    if (path.startsWith('/admin/listings/') && method === 'DELETE') {
+      const listingId = path.split('/')[3];
+      await db.delete(usedListings).where(eq(usedListings.id, listingId));
       return response(204, null);
     }
 

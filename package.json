@@ -13,12 +13,13 @@
     "db:import": "node scripts/import-data.js",
     "db:import-csv": "node scripts/import-csv.js",
     "db:import-neon": "node scripts/import-neon-export.js",
-    "db:import-mobileapi": "tsx server/scripts/import-mobileapi.ts",
     "db:backfill-specs": "node scripts/backfill-spec-columns.js",
     "db:migrate": "npm run db:export && npm run db:import",
     "db:setup": "node scripts/setup-new-database.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1101.0",
+    "@aws-sdk/s3-request-presigner": "^3.1101.0",
     "@google-cloud/storage": "^7.17.0",
     "@hookform/resolvers": "^3.10.0",
     "@jridgewell/trace-mapping": "^0.3.25",

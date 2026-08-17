@@ -74,6 +74,17 @@ function generateBrandDescription(brand: any, mobileCount: number): string {
   return `Latest ${brand.name} mobile phone prices in Pakistan. Compare ${count}models with detailed specifications, camera reviews, and performance analysis. Updated ${year}.`;
 }
 
+// Prices we don't have a verified price_pkr for are free-text strings like
+// "Rs 119,000 - 139,000 (Est.)". Stripping all non-digits from that concatenates
+// both bounds into a nonsensical number, so instead pull just the first digit
+// group (the range's lower bound) as a sane, if approximate, single price.
+function parseLowerBoundPrice(price: string | undefined): string {
+  if (!price) return "0";
+  const match = price.match(/[\d,]+/);
+  if (!match) return "0";
+  return match[0].replace(/[^0-9]/g, "") || "0";
+}
+
 function generateProductSchema(mobile: any, baseUrl: string) {
   return {
     "@context": "https://schema.org",
@@ -91,12 +102,12 @@ function generateProductSchema(mobile: any, baseUrl: string) {
     offers: {
       "@type": "Offer",
       // Prefer the real numeric price_pkr column; only fall back to
-      // regex-stripping the free-text price (which can be a fabricated
-      // "(Est.)" range and isn't a valid Offer.price) when it's unset.
+      // parsing the free-text price (which can be a fabricated "(Est.)"
+      // range) when it's unset.
       price:
         typeof mobile.pricePkr === "number"
           ? String(mobile.pricePkr)
-          : (mobile.price || "").replace(/[^0-9]/g, "") || "0",
+          : parseLowerBoundPrice(mobile.price),
       priceCurrency: "PKR",
       availability: "https://schema.org/InStock",
       url: `${baseUrl}/${mobile.brand.toLowerCase()}/${mobile.slug}`,
@@ -161,7 +172,7 @@ function generateCollectionPageSchema(brand: any, mobiles: any[], baseUrl: strin
   };
 }
 
-interface HeadTags {
+export interface HeadTags {
   title: string;
   description: string;
   canonical: string;
@@ -169,7 +180,19 @@ interface HeadTags {
   jsonLd: object[];
 }
 
-async function resolveHeadTags(reqPath: string): Promise<HeadTags | null> {
+// Abstracts the data lookups resolveHeadTags needs so it can run against
+// either the Express `storage` singleton or a standalone DB connection
+// (e.g. a Netlify function, which can't share Express's connection lifecycle).
+export interface HeadTagsDataSource {
+  getMobileBySlug(brandSlug: string, mobileSlug: string): Promise<any>;
+  getBrandBySlug(brandSlug: string): Promise<any>;
+  getMobilesByBrand(brandSlug: string): Promise<any[]>;
+}
+
+export async function resolveHeadTags(
+  reqPath: string,
+  dataSource: HeadTagsDataSource = storage,
+): Promise<HeadTags | null> {
   const baseUrl = getBaseUrl();
   const segments = reqPath.split("/").filter(Boolean);
 
@@ -219,7 +242,7 @@ async function resolveHeadTags(reqPath: string): Promise<HeadTags | null> {
 
   if (segments.length === 2) {
     const [brandSlug, mobileSlug] = segments;
-    const mobile = await storage.getMobileBySlug(brandSlug, mobileSlug);
+    const mobile = await dataSource.getMobileBySlug(brandSlug, mobileSlug);
     if (!mobile) return null;
 
     const canonical = `${baseUrl}/${brandSlug}/${mobileSlug}`;
@@ -244,10 +267,10 @@ async function resolveHeadTags(reqPath: string): Promise<HeadTags | null> {
 
   if (segments.length === 1) {
     const brandSlug = segments[0];
-    const brand = await storage.getBrandBySlug(brandSlug);
+    const brand = await dataSource.getBrandBySlug(brandSlug);
     if (!brand) return null;
 
-    const mobiles = await storage.getMobilesByBrand(brandSlug);
+    const mobiles = await dataSource.getMobilesByBrand(brandSlug);
     const canonical = `${baseUrl}/${brandSlug}`;
     return {
       title: generateBrandTitle(brand, mobiles.length),
@@ -308,9 +331,13 @@ function applyHeadTags(html: string, tags: HeadTags): string {
   return result;
 }
 
-export async function injectSeoTags(html: string, req: { path: string }): Promise<string> {
+export async function injectSeoTags(
+  html: string,
+  req: { path: string },
+  dataSource: HeadTagsDataSource = storage,
+): Promise<string> {
   try {
-    const tags = await resolveHeadTags(req.path);
+    const tags = await resolveHeadTags(req.path, dataSource);
     if (!tags) return html;
     return applyHeadTags(html, tags);
   } catch (error) {

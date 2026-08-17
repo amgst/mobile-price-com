@@ -1,19 +1,22 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage.js";
-import { setupAIAnalysisRoutes } from "./ai-analysis-routes.js";
 import { registerSitemapRoutes } from "./sitemap-routes.js";
 import { registerExportRoutes } from "./export-routes.js";
+<<<<<<< HEAD
 import { registerBlogRoutes } from "./blog-routes.js";
 import { insertBrandSchema, insertMobileSchema } from "../shared/schema.js";
+=======
+import { insertBrandSchema, insertMobileSchema, insertUsedListingSchema } from "../shared/schema.js";
+>>>>>>> 578bef4285c5b1a744cdf4cd5e304acd6f34530f
 import { aiService } from "./ai-service.js";
+import { createPresignedUpload, uploadBufferToR2 } from "./r2.js";
 import { 
   requireJWTAuth, 
   handleJWTLogin, 
   handleJWTLogout, 
   checkJWTAuthStatus 
 } from "./jwt-auth-middleware.js";
-import { importScheduler } from "./data-import/scheduler.js";
 import { z } from "zod";
 
 function mapDatabaseError(error: any, fallbackMessage: string) {
@@ -62,19 +65,10 @@ function mapDatabaseError(error: any, fallbackMessage: string) {
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Start daily mobile data import scheduler in production
-  if (process.env.NODE_ENV === 'production') {
-    console.log('🚀 Starting daily mobile data import scheduler...');
-    importScheduler.startDailyImports();
-  }
-
   // Auth routes (public)
   app.post("/api/auth/login", handleJWTLogin);
   app.post("/api/auth/logout", handleJWTLogout);
   app.get("/api/auth/status", checkJWTAuthStatus);
-  
-  // Setup AI Analysis routes
-  setupAIAnalysisRoutes(app);
   
   // Setup SEO routes (sitemap, robots.txt)
   registerSitemapRoutes(app);
@@ -238,98 +232,49 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Data Import Routes
-  app.post("/api/admin/import/brands", async (req, res) => {
-    try {
-      const { ImportService } = await import("./data-import/import-service");
-      const importService = new ImportService();
-      const results = await importService.importBrands();
-      res.json(results);
-    } catch (error) {
-      console.error("Brand import failed:", error);
-      res.status(500).json({ message: "Failed to import brands", error: error instanceof Error ? error.message : "Unknown error" });
-    }
-  });
-
-  app.post("/api/admin/import/latest", async (req, res) => {
-    try {
-      const limit = parseInt(req.query.limit as string) || 50;
-      const { ImportService } = await import("./data-import/import-service");
-      const importService = new ImportService();
-      const results = await importService.importLatestMobiles(limit);
-      res.json(results);
-    } catch (error) {
-      console.error("Latest mobiles import failed:", error);
-      res.status(500).json({ message: "Failed to import latest mobiles", error: error instanceof Error ? error.message : "Unknown error" });
-    }
-  });
-
-  app.post("/api/admin/import/brand/:brandName", async (req, res) => {
-    try {
-      const brandName = req.params.brandName;
-      const limit = parseInt(req.query.limit as string) || 20;
-      const { ImportService } = await import("./data-import/import-service");
-      const importService = new ImportService();
-      const results = await importService.importMobilesByBrand(brandName, limit);
-      res.json(results);
-    } catch (error) {
-      console.error(`Brand ${req.params.brandName} import failed:`, error);
-      res.status(500).json({ message: `Failed to import mobiles for brand ${req.params.brandName}`, error: error instanceof Error ? error.message : "Unknown error" });
-    }
-  });
-
-  app.post("/api/admin/import/popular", async (req, res) => {
-    try {
-      const { ImportService } = await import("./data-import/import-service");
-      const importService = new ImportService();
-      const results = await importService.importPopularBrands();
-      res.json(results);
-    } catch (error) {
-      console.error("Popular brands import failed:", error);
-      res.status(500).json({ message: "Failed to import popular brands", error: error instanceof Error ? error.message : "Unknown error" });
-    }
-  });
-
-  app.post("/api/admin/import/search", async (req, res) => {
-    try {
-      const { query, limit = 10 } = req.body;
-      if (!query) {
-        return res.status(400).json({ message: "Query parameter is required" });
-      }
-      const { ImportService } = await import("./data-import/import-service");
-      const importService = new ImportService();
-      const results = await importService.searchAndImportMobiles(query, limit);
-      res.json(results);
-    } catch (error) {
-      console.error("Search import failed:", error);
-      res.status(500).json({ message: "Failed to import searched mobiles", error: error instanceof Error ? error.message : "Unknown error" });
-    }
-  });
-
   app.get("/api/admin/import/status", async (req, res) => {
     try {
-      const { ImportService } = await import("./data-import/import-service");
-      const importService = new ImportService();
-      const status = await importService.getImportStatus();
-      res.json(status);
+      const [brands, mobiles] = await Promise.all([
+        storage.getAllBrands(),
+        storage.getAllMobiles(),
+      ]);
+      res.json({ totalBrands: brands.length, totalMobiles: mobiles.length });
     } catch (error) {
       console.error("Import status failed:", error);
       res.status(500).json({ message: "Failed to get import status", error: error instanceof Error ? error.message : "Unknown error" });
     }
   });
 
-  // Get scheduler status
-  app.get("/api/admin/scheduler/status", async (req, res) => {
+  // Import a mobile from an external page URL: fetch the page, extract specs with AI,
+  // and return an editable draft. Nothing is saved until the admin reviews and submits it.
+  app.post("/api/admin/import/url", async (req, res) => {
     try {
-      const status = importScheduler.getStatus();
-      res.json({
-        isRunning: status.isRunning,
-        nextRun: status.nextRun,
-        environment: process.env.NODE_ENV,
-        message: status.isRunning ? "Daily scheduler is active and will import 20 latest mobiles daily" : "Daily scheduler is not running"
-      });
+      const { url } = req.body;
+      if (!url || typeof url !== "string") {
+        return res.status(400).json({ message: "url is required" });
+      }
+      const { importFromUrl } = await import("./data-import/url-import-service.js");
+      const draft = await importFromUrl(url.trim());
+      res.json(draft);
     } catch (error) {
-      console.error("Scheduler status check failed:", error);
-      res.status(500).json({ message: "Failed to get scheduler status" });
+      console.error("URL import failed:", error);
+      res.status(500).json({ message: error instanceof Error ? error.message : "Failed to import from URL" });
+    }
+  });
+
+  // Copy externally-hosted images into our R2 bucket; returns source→R2 URL pairs.
+  app.post("/api/admin/import/mirror-images", async (req, res) => {
+    try {
+      const { urls } = req.body;
+      if (!Array.isArray(urls) || urls.length === 0) {
+        return res.status(400).json({ message: "urls array is required" });
+      }
+      const { mirrorImagesToR2 } = await import("./data-import/url-import-service.js");
+      const mirrored = await mirrorImagesToR2(urls.filter((u: unknown) => typeof u === "string"));
+      res.json({ mirrored });
+    } catch (error) {
+      console.error("Image mirroring failed:", error);
+      res.status(500).json({ message: error instanceof Error ? error.message : "Failed to copy images" });
     }
   });
 
@@ -354,6 +299,135 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(204).send();
     } catch (error) {
       res.status(500).json({ message: "Failed to delete mobile" });
+    }
+  });
+
+  // Image upload signing (public - used by the sell-your-phone form)
+  app.post("/api/uploads/sign", async (req, res) => {
+    try {
+      const { fileName, contentType } = req.body || {};
+      if (!fileName || !contentType) {
+        return res.status(400).json({ message: "fileName and contentType are required" });
+      }
+      const result = await createPresignedUpload(fileName, contentType);
+      res.json(result);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to sign upload" });
+    }
+  });
+
+  // Used listings (sell-your-phone marketplace)
+  app.get("/api/listings", async (req, res) => {
+    try {
+      const { brand, city, search } = req.query;
+      const listings = await storage.getApprovedUsedListings({
+        brand: brand as string | undefined,
+        city: city as string | undefined,
+        search: search as string | undefined,
+      });
+      res.json(listings);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch listings" });
+    }
+  });
+
+  app.get("/api/listings/:id", async (req, res) => {
+    try {
+      const listing = await storage.getApprovedUsedListingById(req.params.id);
+      if (!listing) {
+        return res.status(404).json({ message: "Listing not found" });
+      }
+      res.json(listing);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch listing" });
+    }
+  });
+
+  app.post("/api/listings", async (req, res) => {
+    try {
+      const listingData = insertUsedListingSchema.parse(req.body);
+      const listing = await storage.createUsedListing(listingData);
+      res.status(201).json(listing);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid listing data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to create listing" });
+    }
+  });
+
+  app.get("/api/admin/listings", async (req, res) => {
+    try {
+      const listings = await storage.getAllUsedListings();
+      res.json(listings);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch listings" });
+    }
+  });
+
+  // Admin-created listing (published immediately, no moderation queue)
+  app.post("/api/admin/listings", async (req, res) => {
+    try {
+      const listingData = insertUsedListingSchema.parse(req.body);
+      const listing = await storage.createUsedListing(listingData);
+      const published = await storage.updateUsedListingStatus(listing.id, "approved");
+      res.status(201).json(published);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid listing data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to create listing" });
+    }
+  });
+
+  // AI-assisted listing description
+  app.post("/api/admin/ai/listing-description", async (req, res) => {
+    try {
+      const { brand, model, condition, price, city } = req.body || {};
+      if (!brand || !model || !condition) {
+        return res.status(400).json({ message: "brand, model, and condition are required" });
+      }
+      const description = await aiService.generateListingDescription({ brand, model, condition, price, city });
+      res.json({ description });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to generate description" });
+    }
+  });
+
+  // AI-generated listing photo
+  app.post("/api/admin/ai/listing-image", async (req, res) => {
+    try {
+      const { brand, model, condition } = req.body || {};
+      if (!brand || !model || !condition) {
+        return res.status(400).json({ message: "brand, model, and condition are required" });
+      }
+      const { buffer, contentType } = await aiService.generateListingImage({ brand, model, condition });
+      const url = await uploadBufferToR2(buffer, contentType, "png", "used-listings");
+      res.json({ url });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Failed to generate image" });
+    }
+  });
+
+  app.put("/api/admin/listings/:id", async (req, res) => {
+    try {
+      const { status } = req.body;
+      if (!["pending", "approved", "rejected", "sold"].includes(status)) {
+        return res.status(400).json({ message: "Invalid status" });
+      }
+      const listing = await storage.updateUsedListingStatus(req.params.id, status);
+      res.json(listing);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update listing" });
+    }
+  });
+
+  app.delete("/api/admin/listings/:id", async (req, res) => {
+    try {
+      await storage.deleteUsedListing(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      res.status(500).json({ message: "Failed to delete listing" });
     }
   });
 
@@ -385,6 +459,80 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error("AI spec generation error:", error);
       res.status(500).json({ message: error.message || "Failed to generate mobile specs" });
+    }
+  });
+
+  // One-shot: type a phone name, get a fully populated draft (specs + AI photo)
+  app.post("/api/admin/ai/generate-mobile-draft", async (req, res) => {
+    try {
+      const { name } = req.body || {};
+      if (!name || typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({ message: "name is required" });
+      }
+      const trimmedName = name.trim();
+
+      const draft = await aiService.generateMobileDraft(trimmedName);
+
+      // Resolve the AI-suggested brand against real brands, auto-creating one if needed
+      // so the phone always has a valid, visible home on a brand page.
+      let brandSlug = draft.brand;
+      if (brandSlug) {
+        const allBrands = await storage.getAllBrands();
+        const matched = allBrands.find(
+          (b) => b.slug === brandSlug || b.name.toLowerCase() === brandSlug.replace(/-/g, " ")
+        );
+        if (matched) {
+          brandSlug = matched.slug;
+        } else {
+          const brandName = brandSlug
+            .split("-")
+            .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+            .join(" ");
+          await storage.createBrand({
+            name: brandName,
+            slug: brandSlug,
+            logo: brandName.charAt(0),
+            phoneCount: "0",
+            description: `${brandName} mobile phones`,
+            isVisible: true,
+          });
+        }
+      }
+
+      let imageUrl = "";
+      let carouselImages: string[] = [];
+      try {
+        const images = await aiService.generateMobileImages({ brand: brandSlug, model: draft.model });
+        carouselImages = await Promise.all(
+          images.map(({ buffer, contentType }) => uploadBufferToR2(buffer, contentType, "jpg", "mobiles"))
+        );
+        imageUrl = carouselImages[0] || "";
+      } catch (imageError) {
+        console.error("AI mobile photo generation skipped:", imageError);
+      }
+
+      const slug = trimmedName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+
+      res.json({
+        name: trimmedName,
+        slug,
+        brand: brandSlug,
+        model: draft.model,
+        releaseDate: draft.releaseDate,
+        price: draft.price,
+        shortSpecs: draft.shortSpecs,
+        specifications: draft.specifications,
+        dimensions: draft.dimensions,
+        buildMaterials: draft.buildMaterials,
+        imageUrl,
+        carouselImages,
+      });
+    } catch (error: any) {
+      console.error("AI mobile draft generation error:", error);
+      res.status(500).json({ message: error.message || "Failed to generate mobile draft" });
     }
   });
 

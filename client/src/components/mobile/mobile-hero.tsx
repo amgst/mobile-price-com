@@ -5,24 +5,17 @@ import { Card, CardContent } from "@/components/ui/card";
 import { SafeImage } from "@/components/ui/safe-image";
 import { useCompare } from "@/hooks/use-compare";
 import { ImageUtils } from "@/lib/image-utils";
-import { formatCompactCamera, formatCompactDisplay, formatCompactProcessor } from "@/lib/text-utils";
-import { 
-  Heart, 
-  Share2, 
-  Plus, 
-  Check, 
-  Camera,
-  Monitor,
-  Palette,
-  Upload,
+import { formatCompactCamera, formatCompactDisplay, formatCompactProcessor, hasMoreDetail } from "@/lib/text-utils";
+import { formatMobilePrice } from "@/lib/price";
+import {
+  Heart,
+  Share2,
+  Plus,
+  Check,
   Sparkles,
   ChevronDown,
   ChevronUp
 } from "lucide-react";
-import { PhotoUploadSearch } from "@/components/ai/photo-upload-search";
-import { CameraQualityAnalyzer } from "@/components/ai/camera-quality-analyzer";
-import { ScreenQualityAnalyzer } from "@/components/ai/screen-quality-analyzer";
-import { DesignSimilarityFinder } from "@/components/ai/design-similarity-finder";
 import type { Mobile } from "@shared/schema";
 
 interface MobileHeroProps {
@@ -31,10 +24,6 @@ interface MobileHeroProps {
 
 export function MobileHero({ mobile }: MobileHeroProps) {
   const [selectedImage, setSelectedImage] = useState(0);
-  const [showPhotoSearch, setShowPhotoSearch] = useState(false);
-  const [showCameraAnalyzer, setShowCameraAnalyzer] = useState(false);
-  const [showScreenAnalyzer, setShowScreenAnalyzer] = useState(false);
-  const [showDesignFinder, setShowDesignFinder] = useState(false);
   const [expandedSpecs, setExpandedSpecs] = useState<{ [key: string]: boolean }>({});
 
   const { addToCompare, isInCompare } = useCompare();
@@ -145,67 +134,82 @@ export function MobileHero({ mobile }: MobileHeroProps) {
                 <Badge className="mb-2">{mobile.brand}</Badge>
               </div>
               <h1 className="text-3xl font-bold text-gray-900 mb-2">{mobile.name} Price in Pakistan (Updated 2025)</h1>
-              <div className="text-4xl font-bold text-green-600 mb-6" data-testid="mobile-price">
-                {mobile.price}
+              <div className="mb-6">
+                <div className="text-4xl font-bold text-green-600" data-testid="mobile-price">
+                  {formatMobilePrice(mobile)}
+                </div>
+                <div className="text-xs text-gray-400 mt-1">approximately</div>
               </div>
 
               {/* Key Features */}
               <div className="space-y-4 mb-6">
-                {mobile.shortSpecs.display && (
-                  <div className="py-2 border-b border-gray-100 dark:border-gray-700">
-                    <div className="flex items-center justify-between">
-                      <span className="text-gray-600 dark:text-gray-300">Display</span>
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-right">
-                          {expandedSpecs.display ? (
-                            <span dangerouslySetInnerHTML={{ __html: mobile.shortSpecs.display }} />
-                          ) : (
-                            formatCompactDisplay(mobile.shortSpecs.display)
+                {mobile.shortSpecs.display && (() => {
+                  const compactDisplay = formatCompactDisplay(mobile.shortSpecs.display);
+                  const displayHasMore = hasMoreDetail(mobile.shortSpecs.display, compactDisplay);
+                  return (
+                    <div className="py-2 border-b border-gray-100 dark:border-gray-700">
+                      <div className="flex items-center justify-between">
+                        <span className="text-gray-600 dark:text-gray-300">Display</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-right">
+                            {expandedSpecs.display ? (
+                              <span dangerouslySetInnerHTML={{ __html: mobile.shortSpecs.display }} />
+                            ) : (
+                              compactDisplay
+                            )}
+                          </span>
+                          {displayHasMore && (
+                            <button
+                              onClick={() => toggleSpecExpansion('display')}
+                              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                              title={expandedSpecs.display ? "Show less" : "Show more"}
+                            >
+                              {expandedSpecs.display ? (
+                                <ChevronUp className="h-4 w-4" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4" />
+                              )}
+                            </button>
                           )}
-                        </span>
-                        <button
-                          onClick={() => toggleSpecExpansion('display')}
-                          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-                          title={expandedSpecs.display ? "Show less" : "Show more"}
-                        >
-                          {expandedSpecs.display ? (
-                            <ChevronUp className="h-4 w-4" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4" />
-                          )}
-                        </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
-                
-                {mobile.shortSpecs.processor && (
-                  <div className="py-2 border-b border-gray-100 dark:border-gray-700">
-                    <div className="flex items-center justify-between">
-                      <span className="text-gray-600 dark:text-gray-300">Processor</span>
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-right">
-                          {expandedSpecs.processor ? (
-                            mobile.shortSpecs.processor
-                          ) : (
-                            formatCompactProcessor(mobile.shortSpecs.processor)
+                  );
+                })()}
+
+                {mobile.shortSpecs.processor && (() => {
+                  const compactProcessor = formatCompactProcessor(mobile.shortSpecs.processor);
+                  const processorHasMore = hasMoreDetail(mobile.shortSpecs.processor, compactProcessor);
+                  return (
+                    <div className="py-2 border-b border-gray-100 dark:border-gray-700">
+                      <div className="flex items-center justify-between">
+                        <span className="text-gray-600 dark:text-gray-300">Processor</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-right">
+                            {expandedSpecs.processor ? (
+                              mobile.shortSpecs.processor
+                            ) : (
+                              compactProcessor
+                            )}
+                          </span>
+                          {processorHasMore && (
+                            <button
+                              onClick={() => toggleSpecExpansion('processor')}
+                              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                              title={expandedSpecs.processor ? "Show less" : "Show more"}
+                            >
+                              {expandedSpecs.processor ? (
+                                <ChevronUp className="h-4 w-4" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4" />
+                              )}
+                            </button>
                           )}
-                        </span>
-                        <button
-                          onClick={() => toggleSpecExpansion('processor')}
-                          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-                          title={expandedSpecs.processor ? "Show less" : "Show more"}
-                        >
-                          {expandedSpecs.processor ? (
-                            <ChevronUp className="h-4 w-4" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4" />
-                          )}
-                        </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
                 
                 <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700">
                   <span className="text-gray-600 dark:text-gray-300">RAM</span>
@@ -217,31 +221,39 @@ export function MobileHero({ mobile }: MobileHeroProps) {
                   <span className="font-medium">{mobile.shortSpecs.storage}</span>
                 </div>
                 
-                <div className="py-2 border-b border-gray-100 dark:border-gray-700">
-                  <div className="flex items-center justify-between">
-                    <span className="text-gray-600 dark:text-gray-300">Main Camera</span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-right">
-                        {expandedSpecs.camera ? (
-                          <span dangerouslySetInnerHTML={{ __html: mobile.shortSpecs.camera }} />
-                        ) : (
-                          formatCompactCamera(mobile.shortSpecs.camera)
-                        )}
-                      </span>
-                      <button
-                        onClick={() => toggleSpecExpansion('camera')}
-                        className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-                        title={expandedSpecs.camera ? "Show less" : "Show more"}
-                      >
-                        {expandedSpecs.camera ? (
-                          <ChevronUp className="h-4 w-4" />
-                        ) : (
-                          <ChevronDown className="h-4 w-4" />
-                        )}
-                      </button>
+                {(() => {
+                  const compactCamera = formatCompactCamera(mobile.shortSpecs.camera);
+                  const cameraHasMore = hasMoreDetail(mobile.shortSpecs.camera, compactCamera);
+                  return (
+                    <div className="py-2 border-b border-gray-100 dark:border-gray-700">
+                      <div className="flex items-center justify-between">
+                        <span className="text-gray-600 dark:text-gray-300">Main Camera</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-right">
+                            {expandedSpecs.camera ? (
+                              <span dangerouslySetInnerHTML={{ __html: mobile.shortSpecs.camera }} />
+                            ) : (
+                              compactCamera
+                            )}
+                          </span>
+                          {cameraHasMore && (
+                            <button
+                              onClick={() => toggleSpecExpansion('camera')}
+                              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                              title={expandedSpecs.camera ? "Show less" : "Show more"}
+                            >
+                              {expandedSpecs.camera ? (
+                                <ChevronUp className="h-4 w-4" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {/* Actions */}
                 <div className="flex items-center gap-3 mt-4">
@@ -255,68 +267,7 @@ export function MobileHero({ mobile }: MobileHeroProps) {
                 </div>
               </div>
 
-              {/* AI Tools */}
               <div className="space-y-4">
-                <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700">
-                  <div className="flex items-center gap-2">
-                    <Camera className="h-4 w-4 text-gray-500" />
-                    <span className="text-gray-600 dark:text-gray-300">Camera Quality Analyzer</span>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => setShowCameraAnalyzer(!showCameraAnalyzer)}>
-                    {showCameraAnalyzer ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                  </Button>
-                </div>
-                {showCameraAnalyzer && (
-                  <div className="p-4 border rounded-lg">
-                    <CameraQualityAnalyzer mobile={mobile} onClose={() => setShowCameraAnalyzer(false)} />
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700">
-                  <div className="flex items-center gap-2">
-                    <Monitor className="h-4 w-4 text-gray-500" />
-                    <span className="text-gray-600 dark:text-gray-300">Screen Quality Analyzer</span>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => setShowScreenAnalyzer(!showScreenAnalyzer)}>
-                    {showScreenAnalyzer ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                  </Button>
-                </div>
-                {showScreenAnalyzer && (
-                  <div className="p-4 border rounded-lg">
-                    <ScreenQualityAnalyzer mobile={mobile} onClose={() => setShowScreenAnalyzer(false)} />
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700">
-                  <div className="flex items-center gap-2">
-                    <Palette className="h-4 w-4 text-gray-500" />
-                    <span className="text-gray-600 dark:text-gray-300">Design Similarity Finder</span>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => setShowDesignFinder(!showDesignFinder)}>
-                    {showDesignFinder ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                  </Button>
-                </div>
-                {showDesignFinder && (
-                  <div className="p-4 border rounded-lg">
-                    <DesignSimilarityFinder mobile={mobile} onClose={() => setShowDesignFinder(false)} />
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700">
-                  <div className="flex items-center gap-2">
-                    <Upload className="h-4 w-4 text-gray-500" />
-                    <span className="text-gray-600 dark:text-gray-300">Photo Upload Search</span>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => setShowPhotoSearch(!showPhotoSearch)}>
-                    {showPhotoSearch ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                  </Button>
-                </div>
-                {showPhotoSearch && (
-                  <div className="p-4 border rounded-lg">
-                    <PhotoUploadSearch onClose={() => setShowPhotoSearch(false)} />
-                  </div>
-                )}
-
                 <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700">
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-gray-500" />

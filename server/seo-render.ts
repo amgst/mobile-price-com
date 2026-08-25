@@ -36,16 +36,23 @@ function escapeJsonForScriptTag(json: string): string {
   return json.replace(/</g, "\\u003c");
 }
 
-function generateMobileTitle(mobile: any): string {
+// mobile.name from the DB already includes the brand (e.g. "Samsung Galaxy A07"),
+// so prepending brand again produced "Samsung Samsung Galaxy A07" in titles/descriptions.
+function fullMobileName(mobile: any): string {
   const brand = mobile.brand.charAt(0).toUpperCase() + mobile.brand.slice(1);
+  return mobile.name.toLowerCase().startsWith(mobile.brand.toLowerCase())
+    ? mobile.name
+    : `${brand} ${mobile.name}`;
+}
+
+function generateMobileTitle(mobile: any): string {
   const price = (mobile.price || "").replace(/[^\d,₨-]/g, "").trim();
   const year = new Date().getFullYear();
   const priceSuffix = price ? ` - ${price}` : "";
-  return `${brand} ${mobile.name} Price in Pakistan ${year}${priceSuffix} | Specifications & Reviews`;
+  return `${fullMobileName(mobile)} Price in Pakistan ${year}${priceSuffix} | Specifications & Reviews`;
 }
 
 function generateMobileDescription(mobile: any): string {
-  const brand = mobile.brand.charAt(0).toUpperCase() + mobile.brand.slice(1);
   const specs: string[] = [];
   const shortSpecs = mobile.shortSpecs || {};
 
@@ -59,7 +66,7 @@ function generateMobileDescription(mobile: any): string {
 
   const specsText = specs.length > 0 ? ` Features: ${specs.slice(0, 3).join(", ")}.` : "";
 
-  return `${brand} ${mobile.name} price in Pakistan is ${mobile.price}.${specsText} Compare specifications, camera quality, performance reviews and buy online with best deals.`;
+  return `${fullMobileName(mobile)} price in Pakistan is ${mobile.price}.${specsText} Compare specifications, camera quality, performance reviews and buy online with best deals.`;
 }
 
 function generateBrandTitle(brand: any, mobileCount: number): string {
@@ -300,12 +307,12 @@ function applyHeadTags(html: string, tags: HeadTags): string {
   result = result.replace(/<title>.*?<\/title>/s, `<title>${escapeHtml(tags.title)}</title>`);
 
   result = result.replace(
-    /<meta name="description" content=".*?" \/>/s,
+    /<meta name="description" content=".*?"\s*\/?>/s,
     `<meta name="description" content="${escapeHtml(tags.description)}" />`,
   );
 
   result = result.replace(
-    /<link rel="canonical" href=".*?" \/>/s,
+    /<link rel="canonical" href=".*?"\s*\/?>/s,
     `<link rel="canonical" href="${escapeHtml(tags.canonical)}" />`,
   );
 

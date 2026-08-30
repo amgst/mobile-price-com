@@ -13,18 +13,27 @@ import { injectSeoTags, type HeadTagsDataSource } from "../../server/seo-render.
 // shell — without that, every page reported the same canonical URL as the
 // homepage and Google collapsed them all into ~2 indexed pages.
 
-const createDbConnection = () => {
+// Created once per warm function container and reused across invocations —
+// creating a new Pool per request (as this used to) leaks a Postgres
+// connection on every call since it's never closed, exhausting Neon's
+// connection limit under sustained crawl traffic and forcing every
+// subsequent request into the no-DB fallback below.
+let cachedDb: ReturnType<typeof drizzle<typeof schema>> | null = null;
+
+const getDb = () => {
+  if (cachedDb) return cachedDb;
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL must be set");
   }
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false },
-    max: 1,
+    max: 3,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
   });
-  return drizzle(pool, { schema });
+  cachedDb = drizzle(pool, { schema });
+  return cachedDb;
 };
 
 let cachedTemplate: string | null = null;
@@ -52,7 +61,7 @@ export const handler: Handler = async (event) => {
   }
 
   try {
-    const db = createDbConnection();
+    const db = getDb();
     const dataSource: HeadTagsDataSource = {
       async getMobileBySlug(brandSlug, mobileSlug) {
         const [mobile] = await db

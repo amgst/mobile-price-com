@@ -174,6 +174,15 @@ function generateCollectionPageSchema(brand: any, mobiles: any[], baseUrl: strin
         name: mobile.name,
         url: `${baseUrl}/${brand.slug}/${mobile.slug}`,
         image: mobile.imageUrl || `${baseUrl}/images/og-default-mobile.jpg`,
+        offers: {
+          "@type": "Offer",
+          price:
+            typeof mobile.pricePkr === "number"
+              ? String(mobile.pricePkr)
+              : parseLowerBoundPrice(mobile.price),
+          priceCurrency: "PKR",
+          availability: "https://schema.org/InStock",
+        },
       })),
     },
   };

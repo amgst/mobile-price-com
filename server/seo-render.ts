@@ -45,13 +45,15 @@ function fullMobileName(mobile: any): string {
     : `${brand} ${mobile.name}`;
 }
 
+// Kept under ~60 chars where the mobile/brand name allows it, since Ahrefs
+// (and Google's SERP truncation) flags longer titles as "Title too long".
 function generateMobileTitle(mobile: any): string {
   const price = (mobile.price || "").replace(/[^\d,₨-]/g, "").trim();
-  const year = new Date().getFullYear();
   const priceSuffix = price ? ` - ${price}` : "";
-  return `${fullMobileName(mobile)} Price in Pakistan ${year}${priceSuffix} | Specifications & Reviews`;
+  return `${fullMobileName(mobile)} Price in Pakistan${priceSuffix}`;
 }
 
+// Kept under ~155 chars for the same reason ("Meta description too long").
 function generateMobileDescription(mobile: any): string {
   const specs: string[] = [];
   const shortSpecs = mobile.shortSpecs || {};
@@ -64,21 +66,19 @@ function generateMobileDescription(mobile: any): string {
   }
   if (shortSpecs.battery) specs.push(`${shortSpecs.battery} Battery`);
 
-  const specsText = specs.length > 0 ? ` Features: ${specs.slice(0, 3).join(", ")}.` : "";
+  const specsText = specs.length > 0 ? ` ${specs.slice(0, 3).join(", ")}.` : "";
 
-  return `${fullMobileName(mobile)} price in Pakistan is ${mobile.price}.${specsText} Compare specifications, camera quality, performance reviews and buy online with best deals.`;
+  return `${fullMobileName(mobile)} price in Pakistan: ${mobile.price}.${specsText}`;
 }
 
 function generateBrandTitle(brand: any, mobileCount: number): string {
-  const year = new Date().getFullYear();
   const count = mobileCount > 0 ? `${mobileCount}+ ` : "";
-  return `${brand.name} Mobile Phones Price in Pakistan ${year} - ${count}Latest Models & Specifications`;
+  return `${brand.name} Mobile Phones Price in Pakistan - ${count}Models`;
 }
 
 function generateBrandDescription(brand: any, mobileCount: number): string {
-  const year = new Date().getFullYear();
   const count = mobileCount > 0 ? `${mobileCount}+ ` : "";
-  return `Latest ${brand.name} mobile phone prices in Pakistan. Compare ${count}models with detailed specifications, camera reviews, and performance analysis. Updated ${year}.`;
+  return `Latest ${brand.name} mobile phone prices in Pakistan. Compare ${count}models with specifications and reviews.`;
 }
 
 // Prices we don't have a verified price_pkr for are free-text strings like
@@ -194,6 +194,47 @@ export interface HeadTags {
   canonical: string;
   ogImage: string;
   jsonLd: object[];
+  // Real, crawlable markup (h1, breadcrumbs, internal links) injected into
+  // #root so bots/clients that don't run the client bundle's JS still see
+  // an H1 and outgoing links instead of the bare loading shell — see
+  // injectSeoTags. React's createRoot().render() (not hydrateRoot) simply
+  // overwrites this once the SPA mounts, so there's no hydration mismatch.
+  bodyHtml: string;
+}
+
+// Static primary nav + footer links, shared by every page so nothing is left
+// as a total orphan even when no route-specific data is available (home,
+// static pages, or when resolveHeadTags itself returns null).
+function renderBaseLinks(): string {
+  const nav = [
+    { label: "Brands", href: "/brands" },
+    { label: "Compare", href: "/compare" },
+    { label: "Blog", href: "/blog" },
+    { label: "Used Phones", href: "/used-phones" },
+    { label: "Sell Phone", href: "/sell" },
+  ];
+  const brands = [
+    { name: "Samsung", slug: "samsung" },
+    { name: "Apple", slug: "apple" },
+    { name: "Xiaomi", slug: "xiaomi" },
+    { name: "Oppo", slug: "oppo" },
+    { name: "Vivo", slug: "vivo" },
+  ];
+  const footer = [
+    { label: "Buying Guide", href: "/guide" },
+    { label: "Contact Us", href: "/contact" },
+    { label: "Privacy Policy", href: "/privacy" },
+    { label: "Terms of Service", href: "/terms" },
+    { label: "Sitemap", href: "/sitemap" },
+  ];
+
+  const link = (href: string, label: string) => `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+
+  return (
+    `<nav aria-label="Primary">${nav.map((i) => link(i.href, i.label)).join(" ")}</nav>` +
+    `<nav aria-label="Brands">${brands.map((b) => link(`/${b.slug}`, b.name)).join(" ")}</nav>` +
+    `<nav aria-label="Footer">${footer.map((i) => link(i.href, i.label)).join(" ")}</nav>`
+  );
 }
 
 // Abstracts the data lookups resolveHeadTags needs so it can run against
@@ -225,6 +266,9 @@ export async function resolveHeadTags(
         canonical: `${baseUrl}/blog`,
         ogImage: `${baseUrl}/images/og-default.jpg`,
         jsonLd: [],
+        bodyHtml:
+          `<h1>Mobile Phone Blog</h1>` +
+          `<p>Daily updated guides, comparisons, and buying advice for mobile phones in Pakistan.</p>`,
       };
     }
 
@@ -251,6 +295,10 @@ export async function resolveHeadTags(
             baseUrl,
           ),
         ],
+        bodyHtml:
+          `<nav aria-label="Breadcrumb"><a href="/blog">Blog</a></nav>` +
+          `<h1>${escapeHtml(post.title)}</h1>` +
+          `<p>${escapeHtml(post.metaDescription || "")}</p>`,
       };
     }
 
@@ -263,6 +311,29 @@ export async function resolveHeadTags(
     if (!mobile) return null;
 
     const canonical = `${baseUrl}/${brandSlug}/${mobileSlug}`;
+    const fullName = fullMobileName(mobile);
+
+    const specs = mobile.shortSpecs || {};
+    const specsList = [
+      specs.ram && `${specs.ram} RAM`,
+      specs.storage && `${specs.storage} Storage`,
+      specs.camera && `${specs.camera} Camera`,
+      specs.battery && `${specs.battery} Battery`,
+      specs.display && `${specs.display} Display`,
+      specs.processor && `${specs.processor} Processor`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+    // Reused for an internal-links block on the page — brand pages already
+    // fetch this list, so this is the only branch adding an extra query.
+    const brandMobiles = await dataSource.getMobilesByBrand(brandSlug);
+    const relatedLinks = brandMobiles
+      .filter((m) => m.slug !== mobileSlug)
+      .slice(0, 12)
+      .map((m) => `<li><a href="/${brandSlug}/${m.slug}">${escapeHtml(m.name)}</a></li>`)
+      .join("");
+
     return {
       title: generateMobileTitle(mobile),
       description: generateMobileDescription(mobile),
@@ -279,6 +350,13 @@ export async function resolveHeadTags(
           baseUrl,
         ),
       ],
+      bodyHtml:
+        `<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/${brandSlug}">${escapeHtml(mobile.brand)}</a></nav>` +
+        `<h1>${escapeHtml(fullName)} Price in Pakistan</h1>` +
+        `<p>${escapeHtml(fullName)} price in Pakistan is ${escapeHtml(mobile.price || "")}.${
+          specsList ? ` Key specifications: ${escapeHtml(specsList)}.` : ""
+        }</p>` +
+        (relatedLinks ? `<h2>More ${escapeHtml(mobile.brand)} phones</h2><ul>${relatedLinks}</ul>` : ""),
     };
   }
 
@@ -289,6 +367,12 @@ export async function resolveHeadTags(
 
     const mobiles = await dataSource.getMobilesByBrand(brandSlug);
     const canonical = `${baseUrl}/${brandSlug}`;
+
+    const mobileLinks = mobiles
+      .slice(0, 50)
+      .map((m) => `<li><a href="/${brandSlug}/${m.slug}">${escapeHtml(m.name)}</a></li>`)
+      .join("");
+
     return {
       title: generateBrandTitle(brand, mobiles.length),
       description: generateBrandDescription(brand, mobiles.length),
@@ -304,6 +388,11 @@ export async function resolveHeadTags(
           baseUrl,
         ),
       ],
+      bodyHtml:
+        `<nav aria-label="Breadcrumb"><a href="/">Home</a></nav>` +
+        `<h1>${escapeHtml(brand.name)} Mobile Phones Price in Pakistan</h1>` +
+        `<p>Browse the latest ${escapeHtml(brand.name)} mobile phones with prices and specifications in Pakistan.</p>` +
+        (mobileLinks ? `<ul>${mobileLinks}</ul>` : ""),
     };
   }
 
@@ -348,6 +437,18 @@ function applyHeadTags(html: string, tags: HeadTags): string {
   return result;
 }
 
+// Injects real markup into the empty #root shell so bots/clients that don't
+// run the SPA's JS see an H1 and outgoing links instead of nothing. React's
+// createRoot().render() overwrites this on mount rather than reconciling
+// against it, so a mismatch here can't break the client app.
+function injectBodyHtml(html: string, bodyHtml: string): string {
+  return html.replace('<div id="root"></div>', `<div id="root">${bodyHtml}</div>`);
+}
+
+const HOME_BODY_HTML =
+  `<h1>Compare Mobile Phone Prices in Pakistan</h1>` +
+  `<p>Find the latest smartphone prices, specifications, and reviews from top brands.</p>`;
+
 export async function injectSeoTags(
   html: string,
   req: { path: string },
@@ -355,8 +456,15 @@ export async function injectSeoTags(
 ): Promise<string> {
   try {
     const tags = await resolveHeadTags(req.path, dataSource);
-    if (!tags) return html;
-    return applyHeadTags(html, tags);
+    const baseLinks = renderBaseLinks();
+
+    if (!tags) {
+      const isHome = req.path === "/" || req.path === "";
+      return injectBodyHtml(html, baseLinks + (isHome ? HOME_BODY_HTML : ""));
+    }
+
+    const withHead = applyHeadTags(html, tags);
+    return injectBodyHtml(withHead, baseLinks + tags.bodyHtml);
   } catch (error) {
     console.error("SEO injection failed for", req.path, error);
     return html;

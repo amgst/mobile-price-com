@@ -446,6 +446,30 @@ Crawl-delay: 1`;
     }
 
     // Compact one-line-per-phone list for checking the whole catalogue at once.
+    if (path === '/admin/mobiles-images' && method === 'GET') {
+      // Admin check: does each phone's photo load as an image?
+      const rows = await db.select().from(mobiles);
+      const check = async (url: string) => {
+        if (!url) return 'none';
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 6000);
+          const r = await fetch(url, { method: 'GET', signal: ctrl.signal, headers: { Range: 'bytes=0-1023' } });
+          clearTimeout(t);
+          const type = r.headers.get('content-type') || '';
+          return r.ok && type.startsWith('image/') ? 'ok' : `broken (${r.status} ${type})`;
+        } catch (e: any) {
+          return `broken (${e?.name || 'error'})`;
+        }
+      };
+      const results = await Promise.all(rows.map(async (m: any) => [m.brand ?? '', m.slug ?? '', m.name ?? '', await check(m.imageUrl || ''), m.imageUrl || ''].join(' | ')));
+      return {
+        statusCode: 200,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        body: 'brand | slug | name | photo | imageUrl\n' + results.sort().join('\n'),
+      };
+    }
+
     if (path === '/admin/mobiles-summary' && method === 'GET') {
       const rows = await db.select().from(mobiles);
       const lines = rows

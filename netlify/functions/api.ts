@@ -445,6 +445,24 @@ Crawl-delay: 1`;
       }
     }
 
+    // Compact one-line-per-phone list for checking the whole catalogue at once.
+    if (path === '/admin/mobiles-summary' && method === 'GET') {
+      const rows = await db.select().from(mobiles);
+      const lines = rows
+        .map((m: any) => [
+          m.brand, m.slug, m.name, m.price ?? '', m.pricePkr ?? '', m.releaseDate ?? '',
+          m.launchYear ?? '', m.ramGb ?? '', m.storageGb ?? '', m.batteryMah ?? '', m.screenInches ?? '',
+          (m.imageUrl || '').slice(0, 60),
+          Array.isArray(m.specifications) ? m.specifications.length : 0,
+        ].join(' | '))
+        .sort();
+      return {
+        statusCode: 200,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        body: 'brand | slug | name | price | pricePkr | releaseDate | launchYear | ram | storage | battery | screen | image | specCategories\n' + lines.join('\n'),
+      };
+    }
+
     // Create mobile
     if (path === '/admin/import/status' && method === 'GET') {
       const [brandRows, mobileRows] = await Promise.all([

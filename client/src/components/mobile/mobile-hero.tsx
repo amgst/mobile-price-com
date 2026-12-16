@@ -11,7 +11,6 @@ import {
   Heart,
   Plus,
   Check,
-  Sparkles,
   ChevronDown,
   ChevronUp
 } from "lucide-react";
@@ -264,11 +263,7 @@ export function MobileHero({ mobile }: MobileHeroProps) {
               </div>
 
               <div className="space-y-4">
-                <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-gray-500" />
-                    <span className="text-gray-600 dark:text-gray-300">Helpful Tips</span>
-                  </div>
+                <div className="py-2">
                   <Button variant="outline" size="sm" onClick={scrollToSpecs}>
                     View Specifications
                   </Button>

@@ -213,6 +213,17 @@ function samePhone(a: PhoneLike, b: PhoneLike): boolean {
   return a.slug === b.slug && a.brand === b.brand;
 }
 
+// The catalogue also holds tablets and smartwatches. Budget lists and
+// comparisons should only put like with like.
+export type DeviceType = "phone" | "tablet" | "wearable";
+
+export function deviceType(phone: Pick<PhoneLike, "name">): DeviceType {
+  const name = phone.name || "";
+  if (/\bwatch\w*\b|\bband\s*\d*\b|\bbuds\w*\b/i.test(name)) return "wearable";
+  if (/\bi?pad\w*\b|matepad|\btab\b|\btab\s?[a-z]?\d|\btablet\b/i.test(name)) return "tablet";
+  return "phone";
+}
+
 export function phonePath(phone: Pick<PhoneLike, "brand" | "slug">): string {
   return `/${phone.brand.toLowerCase()}/${phone.slug}`;
 }
@@ -223,7 +234,12 @@ export function findPriceRivals(phone: PhoneLike, catalogue: PhoneLike[], limit 
   const price = getPricePkr(phone);
   if (!price) return [];
   return catalogue
-    .filter((p) => !samePhone(p, phone) && p.brand.toLowerCase() !== phone.brand.toLowerCase())
+    .filter(
+      (p) =>
+        !samePhone(p, phone) &&
+        p.brand.toLowerCase() !== phone.brand.toLowerCase() &&
+        deviceType(p) === deviceType(phone),
+    )
     .map((p) => ({ p, price: getPricePkr(p) }))
     .filter((x): x is { p: PhoneLike; price: number } => !!x.price && Math.abs(x.price - price) / price <= 0.25)
     .sort((a, b) => Math.abs(a.price - price) - Math.abs(b.price - price))

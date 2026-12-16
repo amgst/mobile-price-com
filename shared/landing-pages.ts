@@ -9,6 +9,7 @@ import {
   type PhoneLike,
   batteryMah,
   brandDisplayName,
+  deviceType,
   findPriceRivals,
   findSpec,
   formatPkr,
@@ -84,6 +85,7 @@ export const PRICE_PAGES: PricePageDef[] = [
 // A page needs this many phones before we publish it in the sitemap and let
 // search engines index it.
 export const MIN_PHONES_FOR_PRICE_PAGE = 3;
+// Price pages list phones only; tablets and smartwatches are left out.
 
 export function pricePagePath(def: PricePageDef): string {
   return `/${def.slug}`;
@@ -95,6 +97,7 @@ export function findPricePage(slug: string): PricePageDef | undefined {
 
 export function phonesForPricePage(def: PricePageDef, catalogue: PhoneLike[]): PhoneLike[] {
   return catalogue
+    .filter((p) => deviceType(p) === "phone")
     .map((p) => ({ p, price: getPricePkr(p) }))
     .filter((x): x is { p: PhoneLike; price: number } => {
       if (!x.price) return false;
@@ -264,6 +267,7 @@ export function indexablePricePages(catalogue: PhoneLike[]): PricePageDef[] {
 
 // The budget page a phone belongs on: the smallest "under" page that includes it.
 export function pricePageForPhone(phone: PhoneLike): PricePageDef | null {
+  if (deviceType(phone) !== "phone") return null;
   const price = getPricePkr(phone);
   if (!price) return null;
   for (const def of PRICE_PAGES) {
@@ -299,7 +303,7 @@ export function parseComparisonSlug(
   while (idx !== -1) {
     const a = bySlug.get(lower.slice(0, idx));
     const b = bySlug.get(lower.slice(idx + 4));
-    if (a && b && a !== b) return { a, b };
+    if (a && b && a !== b && deviceType(a) === deviceType(b) && deviceType(a) !== "wearable") return { a, b };
     idx = lower.indexOf("-vs-", idx + 1);
   }
   return null;
@@ -310,6 +314,7 @@ export function parseComparisonSlug(
 export function suggestedComparisons(catalogue: PhoneLike[], perPhone = 3): { a: PhoneLike; b: PhoneLike; slug: string }[] {
   const seen = new Map<string, { a: PhoneLike; b: PhoneLike; slug: string }>();
   for (const phone of catalogue) {
+    if (deviceType(phone) === "wearable") continue;
     for (const rival of findPriceRivals(phone, catalogue, perPhone)) {
       const slug = comparisonSlug(phone, rival);
       if (!seen.has(slug)) {
@@ -322,6 +327,7 @@ export function suggestedComparisons(catalogue: PhoneLike[], perPhone = 3): { a:
 }
 
 export function comparisonsForPhone(phone: PhoneLike, catalogue: PhoneLike[], limit = 3): PhoneLike[] {
+  if (deviceType(phone) === "wearable") return [];
   return findPriceRivals(phone, catalogue, limit);
 }
 

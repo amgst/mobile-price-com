@@ -26,6 +26,14 @@
   to = "/.netlify/functions/api/robots.txt"
   status = 200
 
+# "/" matches the static index.html, which Netlify serves before any
+# redirect unless forced. Force it so the homepage is pre-rendered too.
+[[redirects]]
+  from = "/"
+  to = "/.netlify/functions/render"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/.netlify/functions/render"

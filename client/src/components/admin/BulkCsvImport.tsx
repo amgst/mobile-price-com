@@ -82,7 +82,10 @@ async function mirrorOne(url: string): Promise<string> {
     headers: { 'Content-Type': 'application/json' },
   });
   const { mirrored } = (await res.json()) as { mirrored: { source: string; url: string }[] };
-  return mirrored.find((m) => m.source === url)?.url || url;
+  const copy = mirrored.find((m) => m.source === url)?.url;
+  // A link that doesn't load as a picture is refused, so the phone keeps its old photo.
+  if (!copy) throw new Error('photo link did not load as an image; old photo kept');
+  return copy;
 }
 
 async function importRow(row: Row): Promise<'saved' | 'updated' | 'deleted'> {

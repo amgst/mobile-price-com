@@ -127,20 +127,20 @@ export default function Home() {
               <CardContent className="p-6">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <div className="text-center">
-                    <div className="text-2xl font-bold text-primary" data-testid="stats-total-phones">{stats.totalMobiles.toLocaleString()}+</div>
+                    <div className="text-2xl font-bold text-primary" data-testid="stats-total-phones">{stats.totalMobiles.toLocaleString()}</div>
                     <div className="text-sm text-gray-600">Mobile Phones</div>
                   </div>
                   <div className="text-center">
-                    <div className="text-2xl font-bold text-primary" data-testid="stats-brands">{stats.totalBrands}+</div>
+                    <div className="text-2xl font-bold text-primary" data-testid="stats-brands">{stats.totalBrands}</div>
                     <div className="text-sm text-gray-600">Brands</div>
                   </div>
                   <div className="text-center">
-                    <div className="text-2xl font-bold text-primary" data-testid="stats-updates">{stats.dailyUpdates}</div>
-                    <div className="text-sm text-gray-600">Price Updates</div>
+                    <div className="text-2xl font-bold text-primary" data-testid="stats-prices">{stats.confirmedPrices.toLocaleString()}</div>
+                    <div className="text-sm text-gray-600">Confirmed PKR Prices</div>
                   </div>
                   <div className="text-center">
-                    <div className="text-2xl font-bold text-primary" data-testid="stats-reviews">{stats.userReviews}</div>
-                    <div className="text-sm text-gray-600">User Reviews</div>
+                    <div className="text-2xl font-bold text-primary" data-testid="stats-budget-pages">{stats.budgetPages}</div>
+                    <div className="text-sm text-gray-600">Budget Price Guides</div>
                   </div>
                 </div>
               </CardContent>

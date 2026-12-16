@@ -1,4 +1,6 @@
 import { Handler } from '@netlify/functions';
+import { existsSync, readFileSync } from "fs";
+import path from "path";
 import pkg from "pg";
 const { Pool } = pkg;
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -36,16 +38,52 @@ const getDb = () => {
   return cachedDb;
 };
 
-let cachedTemplate: string | null = null;
+// The page shell (index.html) names the hashed JS/CSS files of the current
+// deploy. If a warm container keeps an older copy, every page it renders points
+// at asset files that no longer exist and the site shows only bare links. So:
+// 1. prefer the index.html bundled with this function (included_files in
+//    netlify.toml), which always belongs to the same deploy;
+// 2. otherwise fetch it, bypassing caches, and re-check it every minute.
+let cachedTemplate: { html: string; at: number; bundled: boolean } | null = null;
+const TEMPLATE_TTL_MS = 60_000;
+
+function readBundledTemplate(): string | null {
+  const here = typeof __dirname === 'string' ? __dirname : process.cwd();
+  const candidates = [
+    path.join(process.cwd(), 'dist/public/index.html'),
+    path.join(here, 'dist/public/index.html'),
+    path.join(here, '../../dist/public/index.html'),
+  ];
+  for (const file of candidates) {
+    try {
+      if (existsSync(file)) return readFileSync(file, 'utf8');
+    } catch {
+      // try the next location
+    }
+  }
+  return null;
+}
 
 async function getTemplate(host: string, proto: string): Promise<string> {
-  if (cachedTemplate) return cachedTemplate;
-  const res = await fetch(`${proto}://${host}/index.html`);
+  if (cachedTemplate && (cachedTemplate.bundled || Date.now() - cachedTemplate.at < TEMPLATE_TTL_MS)) {
+    return cachedTemplate.html;
+  }
+  const bundled = readBundledTemplate();
+  if (bundled) {
+    cachedTemplate = { html: bundled, at: Date.now(), bundled: true };
+    return bundled;
+  }
+  const res = await fetch(`${proto}://${host}/index.html?shell=${Date.now()}`, {
+    cache: 'no-store',
+    headers: { 'Cache-Control': 'no-cache' },
+  });
   if (!res.ok) {
+    if (cachedTemplate) return cachedTemplate.html;
     throw new Error(`Failed to fetch index.html template: ${res.status}`);
   }
-  cachedTemplate = await res.text();
-  return cachedTemplate;
+  const html = await res.text();
+  cachedTemplate = { html, at: Date.now(), bundled: false };
+  return html;
 }
 
 export const handler: Handler = async (event) => {

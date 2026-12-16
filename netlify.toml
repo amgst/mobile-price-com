@@ -29,6 +29,9 @@
 [functions]
   node_bundler = "esbuild"
 
+[functions.render]
+  included_files = ["dist/public/index.html"]
+
 [functions."scheduled-blog"]
   schedule = "0 6 * * *"
 

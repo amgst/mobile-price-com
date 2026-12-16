@@ -150,7 +150,7 @@ function generateBlogPostingSchema(post: any, baseUrl: string) {
     publisher: {
       "@type": "Organization",
       name: "Mobile Price",
-      logo: { "@type": "ImageObject", url: `${baseUrl}/logo.png` },
+      url: baseUrl,
     },
     mainEntityOfPage: { "@type": "WebPage", "@id": `${baseUrl}/blog/${post.slug}` },
   };
@@ -181,6 +181,8 @@ export interface HeadTags {
   description: string;
   canonical: string;
   ogImage: string;
+  // Open Graph type; defaults to "website".
+  ogType?: string;
   jsonLd: object[];
   // Real, crawlable markup (h1, text, specs, internal links) injected into
   // #root so bots/clients that don't run the client bundle's JS still see
@@ -482,10 +484,96 @@ function renderPricePageTags(page: PricePageContent, baseUrl: string): HeadTags 
 async function loadCatalogue(dataSource: HeadTagsDataSource): Promise<any[]> {
   if (!dataSource.getAllMobiles) return [];
   try {
-    return await dataSource.getAllMobiles();
+    const rows = await dataSource.getAllMobiles();
+    // A row saved without a slug, brand or name has no page to link to.
+    return rows.filter((m: any) => m && m.slug && m.brand && m.name);
   } catch {
     return [];
   }
+}
+
+function newestFirst(a: any, b: any): number {
+  const da = String(a.releaseDate || a.launchYear || "");
+  const db = String(b.releaseDate || b.launchYear || "");
+  return db.localeCompare(da);
+}
+
+// The homepage is the site's strongest page, so it gets real content in the
+// pre-rendered HTML: newest phones with prices, every brand, budget pages and
+// popular comparisons, plus Organization and WebSite structured data.
+function renderHomeTags(catalogue: any[], baseUrl: string): HeadTags {
+  const year = new Date().getFullYear();
+  const brandSlugs = Array.from(new Set(catalogue.map((m) => m.brand))).sort();
+  const latest = [...catalogue].sort(newestFirst).slice(0, 24);
+  const budgets = indexablePricePages(catalogue);
+  const pairs = suggestedComparisons(catalogue, 1).slice(0, 12);
+
+  const brandNames = brandSlugs.map((b) => brandDisplayName(b));
+  const description =
+    `Latest mobile prices in Pakistan for ${catalogue.length || "hundreds of"} phones from ${brandNames.slice(0, 4).join(", ")} and more, with full specs and comparisons.`.slice(0, 158);
+
+  const jsonLd: object[] = [
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: "Mobile Price",
+      url: baseUrl,
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      name: "Mobile Price",
+      url: baseUrl,
+      inLanguage: "en-PK",
+      potentialAction: {
+        "@type": "SearchAction",
+        target: { "@type": "EntryPoint", urlTemplate: `${baseUrl}/search?q={search_term_string}` },
+        "query-input": "required name=search_term_string",
+      },
+    },
+  ];
+  if (latest.length) {
+    jsonLd.push({
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      name: `Latest mobile phones in Pakistan ${year}`,
+      itemListElement: latest.map((m, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        url: `${baseUrl}${phonePath(m)}`,
+        name: fullPhoneName(m),
+      })),
+    });
+  }
+
+  const bodyHtml =
+    `<h1>Mobile Prices in Pakistan ${year}</h1>` +
+    `<p>Mobile Price lists the latest prices in Pakistani rupees for ${catalogue.length} mobile phones from ${brandSlugs.length} brands, with full specifications, phone-vs-phone comparisons and picks for every budget.</p>` +
+    (latest.length ? `<h2>Latest mobile phones</h2><ul>${latest.map(phoneListItem).join("")}</ul>` : "") +
+    (brandSlugs.length
+      ? `<h2>Mobile phone brands</h2><ul>${brandSlugs
+          .map((b) => `<li><a href="/${escapeHtml(b)}">${escapeHtml(brandDisplayName(b))} mobile prices</a></li>`)
+          .join("")}</ul>`
+      : "") +
+    (budgets.length
+      ? `<h2>Mobiles by budget</h2><ul>${budgets
+          .map((d) => `<li><a href="${escapeHtml(pricePagePath(d))}">Mobiles ${escapeHtml(d.label)}</a></li>`)
+          .join("")}</ul>`
+      : "") +
+    (pairs.length
+      ? `<h2>Popular comparisons</h2><ul>${pairs
+          .map((p) => `<li><a href="/compare/${escapeHtml(p.slug)}">${escapeHtml(fullPhoneName(p.a))} vs ${escapeHtml(fullPhoneName(p.b))}</a></li>`)
+          .join("")}</ul>`
+      : "");
+
+  return {
+    title: `Mobile Prices in Pakistan ${year}: Latest Phones & Specs | Mobile Price`,
+    description,
+    canonical: `${baseUrl}/`,
+    ogImage: `${baseUrl}/images/og-default.jpg`,
+    jsonLd,
+    bodyHtml,
+  };
 }
 
 export async function resolveHeadTags(
@@ -501,7 +589,7 @@ export async function resolveHeadTags(
     }
   });
 
-  if (segments.length === 0) return null;
+  if (segments.length === 0) return renderHomeTags(await loadCatalogue(dataSource), baseUrl);
 
   // Phone-vs-phone pages: /compare/<slug-a>-vs-<slug-b>
   if (segments[0] === "compare" && segments.length === 2) {
@@ -538,9 +626,11 @@ export async function resolveHeadTags(
             .join("")}</ul>`;
         }
       } else {
+        const all = [...catalogue].sort(newestFirst);
+        if (all.length) extra += `<h2>All mobile phones</h2><ul>${all.map(phoneListItem).join("")}</ul>`;
         const budgets = indexablePricePages(catalogue);
         if (budgets.length) {
-          extra = `<h2>Mobiles by budget</h2><ul>${budgets
+          extra += `<h2>Mobiles by budget</h2><ul>${budgets
             .map((d) => `<li><a href="${escapeHtml(pricePagePath(d))}">Mobiles ${escapeHtml(d.label)}</a></li>`)
             .join("")}</ul>`;
         }
@@ -650,6 +740,7 @@ export async function resolveHeadTags(
       description: generateMobileDescription(mobile),
       canonical,
       ogImage: mobile.imageUrl || `${baseUrl}/images/og-default-mobile.jpg`,
+      ogType: "product",
       jsonLd,
       bodyHtml:
         `<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/${escapeHtml(brandSlug)}">${escapeHtml(brandName)}</a></nav>` +
@@ -740,7 +831,8 @@ function applyHeadTags(html: string, tags: HeadTags): string {
   const ogTags = `<meta property="og:title" content="${escapeHtml(tags.title)}" />
     <meta property="og:description" content="${escapeHtml(tags.description)}" />
     <meta property="og:url" content="${escapeHtml(tags.canonical)}" />
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content="${tags.ogType || "website"}" />
+    <meta property="og:locale" content="en_PK" />
     <meta property="og:image" content="${escapeHtml(tags.ogImage)}" />
     <meta property="og:site_name" content="Mobile Price" />
     <meta name="twitter:card" content="summary_large_image" />

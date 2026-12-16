@@ -101,8 +101,8 @@ export default function Home() {
   return (
     <>
       <SEOHead 
-        title="Mobile Price - Compare Mobile Phones & Prices | Latest Smartphone Reviews"
-        description="Compare mobile phone prices and specifications at Mobile Price. Find the best deals on smartphones from top brands including Samsung, Apple, Xiaomi and more."
+        title={`Mobile Prices in Pakistan ${new Date().getFullYear()}: Latest Phones & Specs | Mobile Price`}
+        description="Latest mobile prices in Pakistan with full specs and comparisons for Samsung, Apple, Xiaomi, Oppo, vivo, Infinix, Tecno, Realme and more."
         canonical="/"
       />
       

@@ -11,6 +11,8 @@ import { createPresignedUpload, uploadBufferToR2 } from "../../server/r2.ts";
 import { aiService } from "../../server/ai-service.ts";
 import { extractDraftFromUrl, mirrorImagesToR2 } from "../../server/data-import/url-import-service.ts";
 import { generateBlogPost, type BlogGeneratorDataSource } from "../../server/blog/blog-generator.ts";
+import { indexablePricePages, pricePagePath } from "../../shared/landing-pages.ts";
+import { brandDisplayName, fullPhoneName, getPricePkr, isEstimatedPrice, formatPkr } from "../../shared/phone-content.ts";
 
 // Database connection
 const createDbConnection = () => {
@@ -298,25 +300,34 @@ export const handler: Handler = async (event, context) => {
     if (path === '/robots.txt' && method === 'GET') {
       const baseUrl = 'https://mobile-price.com';
       
+      // One group for everyone: a crawler that matches a named group ignores
+      // the "*" group, so naming Googlebot separately used to let it into
+      // /admin/ and /api/. Search engines and AI search crawlers are all welcome.
       const robotsTxt = `User-agent: *
 Allow: /
-
-# Sitemaps
-Sitemap: ${baseUrl}/sitemap.xml
-
-# Block admin and API routes
-Disallow: /admin/
+Disallow: /admin
 Disallow: /api/
 
-# Allow all search engines to crawl
+# Search engines and AI assistants (ChatGPT, Claude, Perplexity, Gemini, Apple)
+# may read and cite every public page.
 User-agent: Googlebot
-Allow: /
-
 User-agent: Bingbot
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot
+User-agent: Applebot-Extended
 Allow: /
+Disallow: /admin
+Disallow: /api/
 
-# Crawl-delay for polite crawling
-Crawl-delay: 1`;
+Sitemap: ${baseUrl}/sitemap.xml`;
       
       return {
         statusCode: 200,
@@ -326,6 +337,49 @@ Crawl-delay: 1`;
           'Access-Control-Allow-Origin': '*'
         },
         body: robotsTxt
+      };
+    }
+
+    // llms.txt: a plain-text guide for AI assistants to what the site covers.
+    if (path === '/llms.txt' && method === 'GET') {
+      const baseUrl = 'https://mobile-price.com';
+      const rows = (await db.select().from(mobiles)).filter((m: any) => m.slug && m.brand && m.name);
+      const brandSlugs = Array.from(new Set(rows.map((m: any) => m.brand as string))).sort();
+      const phoneLines = rows
+        .sort((a: any, b: any) => String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')))
+        .map((m: any) => {
+          const pkr = getPricePkr(m);
+          const price = pkr && !isEstimatedPrice(m) ? formatPkr(pkr) : 'price in Pakistan not confirmed yet';
+          return `- [${fullPhoneName(m)}](${baseUrl}/${m.brand}/${m.slug}): ${price}`;
+        });
+      const body = [
+        '# Mobile Price',
+        '',
+        '> Mobile phone prices in Pakistan (in Pakistani rupees, PKR), with full specifications, phone-vs-phone comparisons and phones for every budget.',
+        '',
+        'Prices are the current retail price in Pakistan where one is known. Each phone page lists its display, processor, RAM, storage, camera and battery, plus answers to common questions.',
+        '',
+        '## Brands',
+        ...brandSlugs.map((b) => `- [${brandDisplayName(b)} mobile prices in Pakistan](${baseUrl}/${b})`),
+        '',
+        '## Phones by budget',
+        ...indexablePricePages(rows).map((d) => `- [Mobiles ${d.label}](${baseUrl}${pricePagePath(d)})`),
+        '',
+        '## Phones',
+        ...phoneLines,
+        '',
+        '## Other pages',
+        `- [All mobiles](${baseUrl}/mobiles)`,
+        `- [Compare phones](${baseUrl}/compare)`,
+        `- [Buying guide](${baseUrl}/guide)`,
+        `- [Blog](${baseUrl}/blog)`,
+        `- [Sitemap](${baseUrl}/sitemap.xml)`,
+        '',
+      ].join('\n');
+      return {
+        statusCode: 200,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+        body,
       };
     }
 

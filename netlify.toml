@@ -17,6 +17,11 @@
   status = 200
 
 [[redirects]]
+  from = "/llms.txt"
+  to = "/.netlify/functions/api/llms.txt"
+  status = 200
+
+[[redirects]]
   from = "/robots.txt"
   to = "/.netlify/functions/api/robots.txt"
   status = 200

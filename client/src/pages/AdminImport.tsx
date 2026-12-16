@@ -117,7 +117,9 @@ function AdminImport() {
         brand: draft.brand,
         model: draft.model,
         imageUrl: mainImage,
-        releaseDate: draft.releaseDate || new Date().toISOString().slice(0, 10),
+        // Leave the date empty when the source gives none, so pages never claim a
+        // phone was "released" on the day it was imported.
+        releaseDate: (draft.releaseDate || "").trim(),
         price: draft.price || null,
         pricePkr: draft.pricePkr,
         ramGb: draft.ramGb,

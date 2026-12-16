@@ -7,7 +7,8 @@ import { SEOHead } from "@/components/seo/seo-head";
 import { RichMetaTags } from "@/components/seo/meta-tags";
 import { generateProductSchema, generateBreadcrumbSchema, generateFAQSchema } from "@/components/seo/structured-data";
 import { generateOGImageUrl } from "@/lib/seo-utils";
-import { TechnicalHighlights, PriceAnalysis, FrequentlyAskedQuestions, ComparisonSuggestions, ExpertReview } from "@/components/seo/rich-content";
+import { TechnicalHighlights, PriceAnalysis, FrequentlyAskedQuestions, ComparisonSuggestions, PhoneOverview } from "@/components/seo/rich-content";
+import { findPriceRivals, fullPhoneName, getPricePkr, formatPkr } from "@shared/phone-content";
 import { ComparisonTable } from "@/components/seo/comparison-table";
 import { InternalLinks } from "@/components/seo/internal-links";
 import { LastUpdated } from "@/components/seo/last-updated";
@@ -29,10 +30,15 @@ export default function MobileDetail() {
     enabled: !!brandSlug && !!mobileSlug,
   });
 
-  const { data: relatedMobiles } = useQuery<Mobile[]>({
-    queryKey: ["/api/mobiles", { brand: brandSlug }],
-    enabled: !!brandSlug,
+  // The whole catalogue (a few hundred rows) is already cached by the home
+  // and brand pages; it lets this page show same-brand and same-price phones.
+  const { data: catalogue } = useQuery<Mobile[]>({
+    queryKey: ["/api/mobiles"],
   });
+  const relatedMobiles = (catalogue || []).filter(
+    (m) => m.brand.toLowerCase() === (brandSlug || "").toLowerCase(),
+  );
+  const priceRivals = mobile ? (findPriceRivals(mobile as any, (catalogue || []) as any, 4) as Mobile[]) : [];
 
   const breadcrumbs = [
     { label: "Home", href: "/" },
@@ -86,20 +92,20 @@ export default function MobileDetail() {
   // Generate comprehensive structured data
   const productSchema = generateProductSchema(mobile);
   const breadcrumbSchema = generateBreadcrumbSchema(breadcrumbs);
-  const faqSchema = generateFAQSchema(mobile);
-  
+  const faqSchema = generateFAQSchema(mobile, catalogue || []);
+
   // Combine all structured data
-  const combinedSchema = [productSchema, breadcrumbSchema, faqSchema];
+  const combinedSchema = [productSchema, breadcrumbSchema, ...(faqSchema ? [faqSchema] : [])];
+  const price = getPricePkr(mobile as any);
 
   return (
     <>
       <SEOHead 
-        title={`${mobile.name} Price in Pakistan (Updated 2025) – ${mobile.brand}`}
-        description={`${mobile.name} price in Pakistan is ${mobile.price}. Complete specifications: ${mobile.shortSpecs.ram} RAM, ${mobile.shortSpecs.storage} storage, ${mobile.shortSpecs.camera} camera. Expert review and comparison.`}
+        title={`${fullPhoneName(mobile as any)} Price in Pakistan${price ? ` - ${formatPkr(price)}` : ""}`}
+        description={`${fullPhoneName(mobile as any)} price in Pakistan: ${price ? formatPkr(price) : "price to be confirmed"}. ${mobile.shortSpecs.ram} RAM, ${mobile.shortSpecs.storage} storage, ${mobile.shortSpecs.camera} camera. Full specs, FAQs and similar phones.`}
         canonical={`/${brandSlug}/${mobileSlug}`}
         ogImage={generateOGImageUrl(mobile)}
         jsonLd={combinedSchema}
-        useAI={true}
         mobileData={{
           name: mobile.name,
           brand: mobile.brand,
@@ -114,7 +120,7 @@ export default function MobileDetail() {
           },
         }}
       />
-      <RichMetaTags mobile={mobile} page="mobile" useAI={true} />
+      <RichMetaTags mobile={mobile} page="mobile" />
       
       <div className="min-h-screen bg-gray-50">
         <Header />
@@ -147,7 +153,7 @@ export default function MobileDetail() {
           <TechnicalHighlights mobile={mobile} />
 
           {/* Price Analysis - Rich Content */}
-          <PriceAnalysis mobile={mobile} />
+          <PriceAnalysis mobile={mobile} catalogue={catalogue} />
 
           {/* Image Gallery */}
           {uniqueGalleryImages.length > 1 && (
@@ -157,8 +163,8 @@ export default function MobileDetail() {
             </section>
           )}
 
-          {/* Expert Review - Rich Content */}
-          <ExpertReview mobile={mobile} />
+          {/* Overview built from this phone's own data */}
+          <PhoneOverview mobile={mobile} catalogue={catalogue} />
 
           {/* Detailed Specifications */}
           <section id="detailed-specifications" className="mb-12">
@@ -199,11 +205,23 @@ export default function MobileDetail() {
           {/* Comparison Suggestions - Rich Content */}
           <ComparisonSuggestions mobile={mobile} relatedMobiles={relatedMobiles} />
 
+          {/* Other brands at the same price */}
+          {priceRivals.length > 0 && (
+            <section className="mb-12">
+              <h2 className="text-2xl font-bold text-gray-900 mb-6">Phones at a similar price</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {priceRivals.map((rival) => (
+                  <MobileCard key={rival.id} mobile={rival} />
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Internal Links - SEO Boost */}
           <InternalLinks mobile={mobile} relatedMobiles={relatedMobiles} />
 
           {/* Frequently Asked Questions - Rich Content */}
-          <FrequentlyAskedQuestions mobile={mobile} />
+          <FrequentlyAskedQuestions mobile={mobile} catalogue={catalogue} />
 
           {/* Related Mobiles */}
           {relatedMobiles && relatedMobiles.length > 1 && (

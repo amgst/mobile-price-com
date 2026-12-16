@@ -1,4 +1,5 @@
 import { generateOGImageUrl } from "@/lib/seo-utils";
+import { buildPhoneFaqs, faqJsonLd, getPricePkr } from "@shared/phone-content";
 
 interface WebsiteSchema {
   "@context": "https://schema.org";
@@ -84,7 +85,7 @@ interface OrganizationSchema {
   url: string;
   logo: string;
   description: string;
-  sameAs: string[];
+  sameAs?: string[];
 }
 
 interface ArticleSchema {
@@ -140,12 +141,12 @@ export function generateWebsiteSchema(): WebsiteSchema {
   return {
     "@context": "https://schema.org",
     "@type": "WebSite",
-    name: "MobilePrices.pk",
-    url: import.meta.env.VITE_SITE_URL || "https://mobileprices.pk",
+    name: "Mobile Price",
+    url: import.meta.env.VITE_SITE_URL || "https://mobile-price.com",
     description: "Pakistan's trusted mobile phone price comparison website",
     potentialAction: {
       "@type": "SearchAction",
-      target: `${import.meta.env.VITE_SITE_URL || "https://mobileprices.pk"}/search?q={search_term_string}`,
+      target: `${import.meta.env.VITE_SITE_URL || "https://mobile-price.com"}/search?q={search_term_string}`,
       "query-input": "required name=search_term_string"
     }
   };
@@ -166,21 +167,18 @@ export function generateProductSchema(mobile: any): ProductSchema {
     },
     offers: {
       "@type": "Offer",
-      price: mobile.price?.replace(/[₨,\s]/g, '') || "0",
+      price: String(getPricePkr(mobile) ?? 0),
       priceCurrency: "PKR",
       availability: "https://schema.org/InStock",
-      url: `${import.meta.env.VITE_SITE_URL || "https://mobileprices.pk"}/${mobile.brand.toLowerCase()}/${mobile.slug}`
-    },
-    aggregateRating: {
-      "@type": "AggregateRating",
-      ratingValue: "4.2",
-      reviewCount: "156"
+      url: `${import.meta.env.VITE_SITE_URL || "https://mobile-price.com"}/${mobile.brand.toLowerCase()}/${mobile.slug}`
     }
+    // No aggregateRating: we don't collect user ratings, and publishing a
+    // made-up rating breaks Google's review snippet rules.
   };
 }
 
 export function generateBreadcrumbSchema(breadcrumbs: { label: string; href: string }[]): BreadcrumbSchema {
-  const baseUrl = import.meta.env.VITE_SITE_URL || "https://mobileprices.pk";
+  const baseUrl = import.meta.env.VITE_SITE_URL || "https://mobile-price.com";
   
   return {
     "@context": "https://schema.org",
@@ -194,69 +192,10 @@ export function generateBreadcrumbSchema(breadcrumbs: { label: string; href: str
   };
 }
 
-export function generateFAQSchema(mobile: any): FAQSchema {
-  return {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
-    mainEntity: [
-      {
-        "@type": "Question",
-        name: `What is the price of ${mobile.name} in Pakistan?`,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: `The current price of ${mobile.name} in Pakistan is ${mobile.price}. Prices may vary slightly between different retailers and cities. For the most accurate pricing, we recommend checking with local retailers or authorized dealers.`
-        }
-      },
-      {
-        "@type": "Question",
-        name: `What are the key specifications of ${mobile.name}?`,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: `${mobile.name} features ${mobile.shortSpecs?.ram} RAM, ${mobile.shortSpecs?.storage} internal storage, ${mobile.shortSpecs?.camera} camera system, and ${mobile.shortSpecs?.battery || 'advanced'} battery technology. The device runs on the latest Android/iOS operating system and offers excellent performance for daily use.`
-        }
-      },
-      {
-        "@type": "Question",
-        name: `Is ${mobile.name} worth buying in 2025?`,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: `${mobile.name} offers excellent value with modern features and reliable performance. It's a solid choice for users looking for ${mobile.shortSpecs?.ram} RAM and ${mobile.shortSpecs?.camera} camera capabilities. The device provides good performance-to-price ratio in the Pakistani market.`
-        }
-      },
-      {
-        "@type": "Question",
-        name: `Where can I buy ${mobile.name} in Pakistan?`,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: `You can purchase ${mobile.name} from authorized ${mobile.brand} dealers, major electronics stores, and reputable online retailers across Pakistan. Popular stores include Daraz, Shophive, and local mobile markets in major cities like Karachi, Lahore, and Islamabad.`
-        }
-      },
-      {
-        "@type": "Question",
-        name: `Does ${mobile.name} support 5G?`,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: `Please check the detailed specifications for network connectivity information. Most modern smartphones including ${mobile.name} support advanced network technologies. For 5G support specifically, refer to the network specifications section on this page.`
-        }
-      },
-      {
-        "@type": "Question",
-        name: `What is the battery life of ${mobile.name}?`,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: `The ${mobile.name} features ${mobile.shortSpecs?.battery || 'a high-capacity battery'} that provides excellent battery life for daily use. With normal usage including calls, browsing, and social media, you can expect a full day of battery life. Battery performance may vary based on usage patterns and settings.`
-        }
-      },
-      {
-        "@type": "Question",
-        name: `How much RAM and storage does ${mobile.name} have?`,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: `The ${mobile.name} comes with ${mobile.shortSpecs?.ram} RAM and ${mobile.shortSpecs?.storage} internal storage. This configuration provides smooth multitasking and ample space for apps, photos, videos, and other files. The device offers excellent performance for most daily tasks and entertainment needs.`
-        }
-      }
-    ]
-  };
+// FAQ answers come from the phone's own data, so every page has different,
+// accurate answers (see shared/phone-content.ts).
+export function generateFAQSchema(mobile: any, catalogue: any[] = []): FAQSchema | null {
+  return faqJsonLd(buildPhoneFaqs(mobile, catalogue)) as FAQSchema | null;
 }
 
 export function generateArticleSchema(post: {
@@ -266,7 +205,7 @@ export function generateArticleSchema(post: {
   publishedAt: string | Date;
   slug: string;
 }): ArticleSchema {
-  const baseUrl = import.meta.env.VITE_SITE_URL || "https://mobileprices.pk";
+  const baseUrl = import.meta.env.VITE_SITE_URL || "https://mobile-price.com";
   const publishedDate =
     typeof post.publishedAt === "string" ? post.publishedAt : post.publishedAt.toISOString();
 
@@ -279,11 +218,11 @@ export function generateArticleSchema(post: {
     datePublished: publishedDate,
     author: {
       "@type": "Organization",
-      name: "MobilePrices.pk",
+      name: "Mobile Price",
     },
     publisher: {
       "@type": "Organization",
-      name: "MobilePrices.pk",
+      name: "Mobile Price",
       logo: {
         "@type": "ImageObject",
         url: `${baseUrl}/logo.png`,
@@ -300,20 +239,15 @@ export function generateOrganizationSchema(): OrganizationSchema {
   return {
     "@context": "https://schema.org",
     "@type": "Organization",
-    name: "MobilePrices.pk",
-    url: import.meta.env.VITE_SITE_URL || "https://mobileprices.pk",
-    logo: `${import.meta.env.VITE_SITE_URL || "https://mobileprices.pk"}/logo.png`,
-    description: "Pakistan's most trusted mobile phone price comparison website providing latest mobile prices, specifications, reviews and comparisons.",
-    sameAs: [
-      "https://facebook.com/mobileprices.pk",
-      "https://twitter.com/mobileprices_pk",
-      "https://instagram.com/mobileprices.pk"
-    ]
+    name: "Mobile Price",
+    url: import.meta.env.VITE_SITE_URL || "https://mobile-price.com",
+    logo: `${import.meta.env.VITE_SITE_URL || "https://mobile-price.com"}/logo.png`,
+    description: "Pakistan's most trusted mobile phone price comparison website providing latest mobile prices, specifications, reviews and comparisons."
   };
 }
 
 export function generateCollectionPageSchema(brand: any, mobiles: any[]): CollectionPageSchema {
-  const baseUrl = import.meta.env.VITE_SITE_URL || "https://mobileprices.pk";
+  const baseUrl = import.meta.env.VITE_SITE_URL || "https://mobile-price.com";
   
   return {
     "@context": "https://schema.org",
@@ -332,7 +266,7 @@ export function generateCollectionPageSchema(brand: any, mobiles: any[]): Collec
         image: generateOGImageUrl(mobile),
         offers: {
           "@type": "Offer",
-          price: mobile.price?.replace(/[₨,\s]/g, '') || "0",
+          price: String(getPricePkr(mobile) ?? 0),
           priceCurrency: "PKR"
         }
       }))

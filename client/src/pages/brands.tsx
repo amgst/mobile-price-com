@@ -35,7 +35,7 @@ export default function Brands() {
   return (
     <>
       <SEOHead 
-        title="Mobile Brands - Complete List of Smartphone Manufacturers (2025)"
+        title="Mobile Phone Brands in Pakistan | Mobile Price"
         description="Browse all mobile phone brands available in Pakistan. Find phones from Samsung, Apple, Xiaomi, Oppo, Vivo, Realme and more with complete specifications and prices."
         canonical="/brands"
       />

@@ -2,29 +2,27 @@ import fs from "fs";
 import path from "path";
 import type { Express, Request, Response } from "express";
 import { storage } from "./storage.js";
-
-const RESERVED_TOP_LEVEL_PATHS = new Set([
-  "mobiles",
-  "brands",
-  "search",
-  "compare",
-  "reviews",
-  "guide",
-  "contact",
-  "privacy",
-  "terms",
-  "sitemap",
-  "admin",
-  "export",
-  "api",
-]);
+import {
+  brandDisplayName,
+  buildBrandSummary,
+  buildPhoneFaqs,
+  buildPhoneOverview,
+  faqJsonLd,
+  findPriceRivals,
+  formatPkr,
+  fullPhoneName,
+  getPricePkr,
+  isEstimatedPrice,
+  phonePath,
+  stripHtml,
+} from "../shared/phone-content.js";
 
 function getBaseUrl(): string {
   return process.env.VITE_SITE_URL || "https://mobile-price.com";
 }
 
 function escapeHtml(value: string): string {
-  return value
+  return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -36,21 +34,12 @@ function escapeJsonForScriptTag(json: string): string {
   return json.replace(/</g, "\\u003c");
 }
 
-// mobile.name from the DB already includes the brand (e.g. "Samsung Galaxy A07"),
-// so prepending brand again produced "Samsung Samsung Galaxy A07" in titles/descriptions.
-function fullMobileName(mobile: any): string {
-  const brand = mobile.brand.charAt(0).toUpperCase() + mobile.brand.slice(1);
-  return mobile.name.toLowerCase().startsWith(mobile.brand.toLowerCase())
-    ? mobile.name
-    : `${brand} ${mobile.name}`;
-}
-
 // Kept under ~60 chars where the mobile/brand name allows it, since Ahrefs
 // (and Google's SERP truncation) flags longer titles as "Title too long".
 function generateMobileTitle(mobile: any): string {
-  const price = (mobile.price || "").replace(/[^\d,₨-]/g, "").trim();
-  const priceSuffix = price ? ` - ${price}` : "";
-  return `${fullMobileName(mobile)} Price in Pakistan${priceSuffix}`;
+  const price = getPricePkr(mobile);
+  const priceSuffix = price ? ` - ${formatPkr(price)}` : "";
+  return `${fullPhoneName(mobile)} Price in Pakistan${priceSuffix}`;
 }
 
 // Kept under ~155 chars for the same reason ("Meta description too long").
@@ -59,67 +48,61 @@ function generateMobileDescription(mobile: any): string {
   const shortSpecs = mobile.shortSpecs || {};
 
   if (shortSpecs.ram) specs.push(`${shortSpecs.ram} RAM`);
-  if (shortSpecs.storage) specs.push(`${shortSpecs.storage} Storage`);
+  if (shortSpecs.storage) specs.push(`${shortSpecs.storage} storage`);
   if (shortSpecs.camera) {
     const mpMatch = String(shortSpecs.camera).match(/(\d+)\s*MP/i);
-    if (mpMatch) specs.push(`${mpMatch[1]}MP Camera`);
+    if (mpMatch) specs.push(`${mpMatch[1]}MP camera`);
   }
-  if (shortSpecs.battery) specs.push(`${shortSpecs.battery} Battery`);
+  if (shortSpecs.battery) specs.push(`${shortSpecs.battery} battery`);
 
+  const price = getPricePkr(mobile);
+  const priceText = price ? `${formatPkr(price)}` : "price to be confirmed";
   const specsText = specs.length > 0 ? ` ${specs.slice(0, 3).join(", ")}.` : "";
 
-  return `${fullMobileName(mobile)} price in Pakistan: ${mobile.price}.${specsText}`;
+  return `${fullPhoneName(mobile)} price in Pakistan: ${priceText}.${specsText} Full specs, FAQs and similar phones.`;
 }
 
 function generateBrandTitle(brand: any, mobileCount: number): string {
-  const count = mobileCount > 0 ? `${mobileCount}+ ` : "";
-  return `${brand.name} Mobile Phones Price in Pakistan - ${count}Models`;
+  const count = mobileCount > 0 ? `${mobileCount} ` : "";
+  return `${brand.name} Mobile Prices in Pakistan - ${count}Models`;
 }
 
-function generateBrandDescription(brand: any, mobileCount: number): string {
-  const count = mobileCount > 0 ? `${mobileCount}+ ` : "";
-  return `Latest ${brand.name} mobile phone prices in Pakistan. Compare ${count}models with specifications and reviews.`;
-}
-
-// Prices we don't have a verified price_pkr for are free-text strings like
-// "Rs 119,000 - 139,000 (Est.)". Stripping all non-digits from that concatenates
-// both bounds into a nonsensical number, so instead pull just the first digit
-// group (the range's lower bound) as a sane, if approximate, single price.
-function parseLowerBoundPrice(price: string | undefined): string {
-  if (!price) return "0";
-  const match = price.match(/[\d,]+/);
-  if (!match) return "0";
-  return match[0].replace(/[^0-9]/g, "") || "0";
+function generateBrandDescription(brand: any, mobiles: any[]): string {
+  const summary = buildBrandSummary(brand.name, mobiles);
+  const range =
+    summary.minPrice && summary.maxPrice && summary.minPrice !== summary.maxPrice
+      ? ` from ${formatPkr(summary.minPrice)} to ${formatPkr(summary.maxPrice)}`
+      : "";
+  return `Latest ${brand.name} mobile prices in Pakistan${range}. Compare ${mobiles.length} models by price and specifications.`;
 }
 
 function generateProductSchema(mobile: any, baseUrl: string) {
-  return {
+  const price = getPricePkr(mobile);
+  const schema: any = {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: mobile.name,
-    description: `${mobile.name} with ${mobile.shortSpecs?.ram} RAM, ${mobile.shortSpecs?.storage} storage, ${mobile.shortSpecs?.camera} camera. Complete specifications and price in Pakistan.`,
+    name: fullPhoneName(mobile),
+    description: generateMobileDescription(mobile),
     image:
       mobile.carouselImages && mobile.carouselImages.length > 0
         ? mobile.carouselImages
         : [mobile.imageUrl || `${baseUrl}/images/og-default-mobile.jpg`],
     brand: {
       "@type": "Brand",
-      name: mobile.brand,
-    },
-    offers: {
-      "@type": "Offer",
-      // Prefer the real numeric price_pkr column; only fall back to
-      // parsing the free-text price (which can be a fabricated "(Est.)"
-      // range) when it's unset.
-      price:
-        typeof mobile.pricePkr === "number"
-          ? String(mobile.pricePkr)
-          : parseLowerBoundPrice(mobile.price),
-      priceCurrency: "PKR",
-      availability: "https://schema.org/InStock",
-      url: `${baseUrl}/${mobile.brand.toLowerCase()}/${mobile.slug}`,
+      name: brandDisplayName(mobile.brand),
     },
   };
+  // Only publish an Offer when we have a real price. Estimated prices are
+  // not offers anyone can buy at, so they stay out of the structured data.
+  if (price && !isEstimatedPrice(mobile)) {
+    schema.offers = {
+      "@type": "Offer",
+      price: String(price),
+      priceCurrency: "PKR",
+      url: `${baseUrl}${phonePath(mobile)}`,
+    };
+  }
+  return schema;
 }
 
 function generateBreadcrumbSchema(
@@ -148,10 +131,10 @@ function generateBlogPostingSchema(post: any, baseUrl: string) {
     datePublished: post.publishedAt
       ? new Date(post.publishedAt).toISOString()
       : new Date().toISOString(),
-    author: { "@type": "Organization", name: "MobilePrices.pk" },
+    author: { "@type": "Organization", name: "Mobile Price" },
     publisher: {
       "@type": "Organization",
-      name: "MobilePrices.pk",
+      name: "Mobile Price",
       logo: { "@type": "ImageObject", url: `${baseUrl}/logo.png` },
     },
     mainEntityOfPage: { "@type": "WebPage", "@id": `${baseUrl}/blog/${post.slug}` },
@@ -163,26 +146,16 @@ function generateCollectionPageSchema(brand: any, mobiles: any[], baseUrl: strin
     "@context": "https://schema.org",
     "@type": "CollectionPage",
     name: `${brand.name} Mobile Phones in Pakistan`,
-    description: `Complete collection of ${brand.name} mobile phones with latest prices and specifications in Pakistan.`,
+    description: `${brand.name} mobile phones with prices and specifications in Pakistan.`,
     url: `${baseUrl}/${brand.slug}`,
     mainEntity: {
       "@type": "ItemList",
       numberOfItems: mobiles.length,
       itemListElement: mobiles.slice(0, 20).map((mobile, index) => ({
-        "@type": "Product",
+        "@type": "ListItem",
         position: index + 1,
-        name: mobile.name,
         url: `${baseUrl}/${brand.slug}/${mobile.slug}`,
-        image: mobile.imageUrl || `${baseUrl}/images/og-default-mobile.jpg`,
-        offers: {
-          "@type": "Offer",
-          price:
-            typeof mobile.pricePkr === "number"
-              ? String(mobile.pricePkr)
-              : parseLowerBoundPrice(mobile.price),
-          priceCurrency: "PKR",
-          availability: "https://schema.org/InStock",
-        },
+        name: fullPhoneName(mobile),
       })),
     },
   };
@@ -194,20 +167,25 @@ export interface HeadTags {
   canonical: string;
   ogImage: string;
   jsonLd: object[];
-  // Real, crawlable markup (h1, breadcrumbs, internal links) injected into
+  // Real, crawlable markup (h1, text, specs, internal links) injected into
   // #root so bots/clients that don't run the client bundle's JS still see
-  // an H1 and outgoing links instead of the bare loading shell — see
+  // the page's content instead of the bare loading shell — see
   // injectSeoTags. React's createRoot().render() (not hydrateRoot) simply
   // overwrites this once the SPA mounts, so there's no hydration mismatch.
   bodyHtml: string;
+  // HTTP status for the page. Unknown addresses must return 404 rather than
+  // a 200 copy of the homepage ("soft 404"), which wastes crawl budget and
+  // makes the whole site look thin.
+  status?: number;
+  noindex?: boolean;
 }
 
 // Static primary nav + footer links, shared by every page so nothing is left
-// as a total orphan even when no route-specific data is available (home,
-// static pages, or when resolveHeadTags itself returns null).
+// as a total orphan even when no route-specific data is available.
 function renderBaseLinks(): string {
   const nav = [
     { label: "Brands", href: "/brands" },
+    { label: "All Mobiles", href: "/mobiles" },
     { label: "Compare", href: "/compare" },
     { label: "Blog", href: "/blog" },
     { label: "Used Phones", href: "/used-phones" },
@@ -245,6 +223,127 @@ export interface HeadTagsDataSource {
   getBrandBySlug(brandSlug: string): Promise<any>;
   getMobilesByBrand(brandSlug: string): Promise<any[]>;
   getBlogPostBySlug(slug: string): Promise<any>;
+  // Optional so older callers keep working; without it phone pages simply
+  // skip the "similar price" sections.
+  getAllMobiles?(): Promise<any[]>;
+}
+
+// Pages that exist in the client router (App.tsx) without a DB lookup. Each
+// gets its own title, description and canonical so they stop declaring
+// themselves duplicates of the homepage.
+const STATIC_PAGES: Record<string, { title: string; description: string; h1: string; noindex?: boolean }> = {
+  mobiles: {
+    title: "All Mobile Phones Prices in Pakistan | Mobile Price",
+    description: "Browse every mobile phone we list with its latest price in Pakistan and key specifications.",
+    h1: "All Mobile Phones Prices in Pakistan",
+  },
+  brands: {
+    title: "Mobile Phone Brands in Pakistan | Mobile Price",
+    description: "Browse mobile phone brands available in Pakistan and see each brand's models and prices.",
+    h1: "Mobile Phone Brands",
+  },
+  compare: {
+    title: "Compare Mobile Phones Side by Side | Mobile Price",
+    description: "Compare mobile phones side by side by price, camera, battery, display and performance.",
+    h1: "Compare Mobile Phones",
+  },
+  guide: {
+    title: "Mobile Phone Buying Guide for Pakistan | Mobile Price",
+    description: "What to check before buying a mobile phone in Pakistan: budget, PTA approval, battery, camera and more.",
+    h1: "Mobile Phone Buying Guide",
+  },
+  "used-phones": {
+    title: "Used Mobile Phones for Sale in Pakistan | Mobile Price",
+    description: "Browse used mobile phones listed for sale by people across Pakistan.",
+    h1: "Used Mobile Phones for Sale",
+  },
+  sell: {
+    title: "Sell Your Used Phone | Mobile Price",
+    description: "List your used mobile phone for sale on Mobile Price.",
+    h1: "Sell Your Phone",
+  },
+  contact: {
+    title: "Contact Us | Mobile Price",
+    description: "Get in touch with the Mobile Price team.",
+    h1: "Contact Us",
+  },
+  privacy: {
+    title: "Privacy Policy | Mobile Price",
+    description: "How Mobile Price collects and uses information.",
+    h1: "Privacy Policy",
+  },
+  terms: {
+    title: "Terms of Service | Mobile Price",
+    description: "The terms for using Mobile Price.",
+    h1: "Terms of Service",
+  },
+  sitemap: {
+    title: "Sitemap | Mobile Price",
+    description: "Every brand and phone page on Mobile Price.",
+    h1: "Sitemap",
+  },
+  // Search results and the reviews hub have no unique content of their own,
+  // and admin/export are private tools: keep them out of the index.
+  search: { title: "Search Mobile Phones | Mobile Price", description: "Search mobile phones by name or brand.", h1: "Search", noindex: true },
+  reviews: { title: "Mobile Phone Reviews | Mobile Price", description: "Mobile phone reviews.", h1: "Reviews", noindex: true },
+  admin: { title: "Admin | Mobile Price", description: "Admin", h1: "Admin", noindex: true },
+  export: { title: "Export | Mobile Price", description: "Export", h1: "Export", noindex: true },
+};
+
+// Sub-paths that the client router also serves under a static top-level page.
+const STATIC_SUBPATHS: Record<string, (rest: string[]) => boolean> = {
+  admin: (rest) => rest.length === 1 && ["import", "blog", "login"].includes(rest[0]),
+  "used-phones": (rest) => rest.length === 1,
+};
+
+function notFoundTags(baseUrl: string, reqPath: string): HeadTags {
+  return {
+    title: "Page Not Found | Mobile Price",
+    description: "The page you are looking for does not exist.",
+    canonical: `${baseUrl}${reqPath}`,
+    ogImage: `${baseUrl}/images/og-default.jpg`,
+    jsonLd: [],
+    bodyHtml: `<h1>Page not found</h1><p>The page you are looking for does not exist. Try the <a href="/brands">brands list</a> or <a href="/mobiles">all mobiles</a>.</p>`,
+    status: 404,
+    noindex: true,
+  };
+}
+
+function renderSpecsTable(mobile: any): string {
+  const groups: any[] = Array.isArray(mobile.specifications) ? mobile.specifications : [];
+  const rows = groups
+    .map((group) => {
+      const specs = (group.specs || []).filter((s: any) => s && s.feature && s.value);
+      if (!specs.length) return "";
+      return (
+        `<h3>${escapeHtml(group.category)}</h3><table><tbody>` +
+        specs
+          .map(
+            (s: any) =>
+              `<tr><th scope="row">${escapeHtml(s.feature)}</th><td>${escapeHtml(stripHtml(s.value))}</td></tr>`,
+          )
+          .join("") +
+        `</tbody></table>`
+      );
+    })
+    .join("");
+  if (!rows) return "";
+  return `<h2>${escapeHtml(fullPhoneName(mobile))} specifications</h2>${rows}`;
+}
+
+function renderFaqHtml(faqs: { question: string; answer: string }[], name: string): string {
+  if (!faqs.length) return "";
+  return (
+    `<h2>${escapeHtml(name)} FAQs</h2>` +
+    faqs.map((f) => `<h3>${escapeHtml(f.question)}</h3><p>${escapeHtml(f.answer)}</p>`).join("")
+  );
+}
+
+function phoneListItem(m: any): string {
+  const price = getPricePkr(m);
+  return `<li><a href="${escapeHtml(phonePath(m))}">${escapeHtml(fullPhoneName(m))}</a>${
+    price ? ` - ${escapeHtml(formatPkr(price))}` : ""
+  }</li>`;
 }
 
 export async function resolveHeadTags(
@@ -252,29 +351,52 @@ export async function resolveHeadTags(
   dataSource: HeadTagsDataSource = storage,
 ): Promise<HeadTags | null> {
   const baseUrl = getBaseUrl();
-  const segments = reqPath.split("/").filter(Boolean);
+  const segments = reqPath.split("/").filter(Boolean).map((s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  });
 
   if (segments.length === 0) return null;
-  if (RESERVED_TOP_LEVEL_PATHS.has(segments[0])) return null;
+
+  const staticPage = STATIC_PAGES[segments[0]];
+  if (staticPage) {
+    const rest = segments.slice(1);
+    if (rest.length > 0 && !(STATIC_SUBPATHS[segments[0]]?.(rest))) {
+      return notFoundTags(baseUrl, reqPath);
+    }
+    const isSub = rest.length > 0;
+    return {
+      title: staticPage.title,
+      description: staticPage.description,
+      canonical: `${baseUrl}/${segments.join("/")}`,
+      ogImage: `${baseUrl}/images/og-default.jpg`,
+      jsonLd: [],
+      bodyHtml: isSub ? "" : `<h1>${escapeHtml(staticPage.h1)}</h1><p>${escapeHtml(staticPage.description)}</p>`,
+      noindex: staticPage.noindex,
+    };
+  }
 
   if (segments[0] === "blog") {
     if (segments.length === 1) {
       return {
         title: "Mobile Phone Blog - Buying Guides & Comparisons | Mobile Price",
         description:
-          "Daily updated guides, comparisons, and buying advice for mobile phones in Pakistan.",
+          "Guides, comparisons, and buying advice for mobile phones in Pakistan.",
         canonical: `${baseUrl}/blog`,
         ogImage: `${baseUrl}/images/og-default.jpg`,
         jsonLd: [],
         bodyHtml:
           `<h1>Mobile Phone Blog</h1>` +
-          `<p>Daily updated guides, comparisons, and buying advice for mobile phones in Pakistan.</p>`,
+          `<p>Guides, comparisons, and buying advice for mobile phones in Pakistan.</p>`,
       };
     }
 
     if (segments.length === 2) {
       const post = await dataSource.getBlogPostBySlug(segments[1]);
-      if (!post) return null;
+      if (!post) return notFoundTags(baseUrl, reqPath);
 
       const canonical = `${baseUrl}/blog/${post.slug}`;
       return {
@@ -282,7 +404,7 @@ export async function resolveHeadTags(
         description: post.metaDescription,
         canonical,
         // data: URIs aren't valid og:image values for social crawlers, so fall back to the site default
-        ogImage: post.coverImage.startsWith("http")
+        ogImage: String(post.coverImage || "").startsWith("http")
           ? post.coverImage
           : `${baseUrl}/images/og-default.jpg`,
         jsonLd: [
@@ -302,80 +424,81 @@ export async function resolveHeadTags(
       };
     }
 
-    return null;
+    return notFoundTags(baseUrl, reqPath);
   }
 
   if (segments.length === 2) {
     const [brandSlug, mobileSlug] = segments;
     const mobile = await dataSource.getMobileBySlug(brandSlug, mobileSlug);
-    if (!mobile) return null;
+    if (!mobile) return notFoundTags(baseUrl, reqPath);
 
     const canonical = `${baseUrl}/${brandSlug}/${mobileSlug}`;
-    const fullName = fullMobileName(mobile);
+    const fullName = fullPhoneName(mobile);
+    const brandName = brandDisplayName(mobile.brand);
 
-    const specs = mobile.shortSpecs || {};
-    const specsList = [
-      specs.ram && `${specs.ram} RAM`,
-      specs.storage && `${specs.storage} Storage`,
-      specs.camera && `${specs.camera} Camera`,
-      specs.battery && `${specs.battery} Battery`,
-      specs.display && `${specs.display} Display`,
-      specs.processor && `${specs.processor} Processor`,
-    ]
-      .filter(Boolean)
-      .join(", ");
+    const [brandMobiles, catalogue] = await Promise.all([
+      dataSource.getMobilesByBrand(brandSlug),
+      dataSource.getAllMobiles ? dataSource.getAllMobiles().catch(() => []) : Promise.resolve([]),
+    ]);
 
-    // Reused for an internal-links block on the page — brand pages already
-    // fetch this list, so this is the only branch adding an extra query.
-    const brandMobiles = await dataSource.getMobilesByBrand(brandSlug);
+    const overview = buildPhoneOverview(mobile, catalogue);
+    const faqs = buildPhoneFaqs(mobile, catalogue);
+    const rivals = findPriceRivals(mobile, catalogue, 6);
+
     const relatedLinks = brandMobiles
       .filter((m) => m.slug !== mobileSlug)
       .slice(0, 12)
-      .map((m) => `<li><a href="/${brandSlug}/${m.slug}">${escapeHtml(m.name)}</a></li>`)
+      .map(phoneListItem)
       .join("");
+
+    const jsonLd: object[] = [
+      generateProductSchema(mobile, baseUrl),
+      generateBreadcrumbSchema(
+        [
+          { label: "Home", href: "/" },
+          { label: brandName, href: `/${brandSlug}` },
+          { label: fullName, href: `/${brandSlug}/${mobileSlug}` },
+        ],
+        baseUrl,
+      ),
+    ];
+    const faqSchema = faqJsonLd(faqs);
+    if (faqSchema) jsonLd.push(faqSchema);
 
     return {
       title: generateMobileTitle(mobile),
       description: generateMobileDescription(mobile),
       canonical,
       ogImage: mobile.imageUrl || `${baseUrl}/images/og-default-mobile.jpg`,
-      jsonLd: [
-        generateProductSchema(mobile, baseUrl),
-        generateBreadcrumbSchema(
-          [
-            { label: "Home", href: "/" },
-            { label: mobile.brand, href: `/${brandSlug}` },
-            { label: mobile.name, href: `/${brandSlug}/${mobileSlug}` },
-          ],
-          baseUrl,
-        ),
-      ],
+      jsonLd,
       bodyHtml:
-        `<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/${brandSlug}">${escapeHtml(mobile.brand)}</a></nav>` +
+        `<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/${escapeHtml(brandSlug)}">${escapeHtml(brandName)}</a></nav>` +
         `<h1>${escapeHtml(fullName)} Price in Pakistan</h1>` +
-        `<p>${escapeHtml(fullName)} price in Pakistan is ${escapeHtml(mobile.price || "")}.${
-          specsList ? ` Key specifications: ${escapeHtml(specsList)}.` : ""
-        }</p>` +
-        (relatedLinks ? `<h2>More ${escapeHtml(mobile.brand)} phones</h2><ul>${relatedLinks}</ul>` : ""),
+        overview.map((p) => `<p>${escapeHtml(p)}</p>`).join("") +
+        renderSpecsTable(mobile) +
+        (rivals.length
+          ? `<h2>Phones at a similar price</h2><ul>${rivals.map(phoneListItem).join("")}</ul>`
+          : "") +
+        renderFaqHtml(faqs, fullName) +
+        (relatedLinks ? `<h2>More ${escapeHtml(brandName)} phones</h2><ul>${relatedLinks}</ul>` : ""),
     };
   }
 
   if (segments.length === 1) {
     const brandSlug = segments[0];
     const brand = await dataSource.getBrandBySlug(brandSlug);
-    if (!brand) return null;
+    if (!brand) return notFoundTags(baseUrl, reqPath);
 
     const mobiles = await dataSource.getMobilesByBrand(brandSlug);
     const canonical = `${baseUrl}/${brandSlug}`;
+    const summary = buildBrandSummary(brand.name, mobiles);
 
-    const mobileLinks = mobiles
-      .slice(0, 50)
-      .map((m) => `<li><a href="/${brandSlug}/${m.slug}">${escapeHtml(m.name)}</a></li>`)
-      .join("");
+    const sorted = [...mobiles].sort((a, b) => (getPricePkr(a) ?? Infinity) - (getPricePkr(b) ?? Infinity));
+    const mobileLinks = sorted.slice(0, 100).map(phoneListItem).join("");
 
     return {
       title: generateBrandTitle(brand, mobiles.length),
-      description: generateBrandDescription(brand, mobiles.length),
+      description: generateBrandDescription(brand, mobiles),
       canonical,
       ogImage: `${baseUrl}/images/og-default.jpg`,
       jsonLd: [
@@ -390,13 +513,14 @@ export async function resolveHeadTags(
       ],
       bodyHtml:
         `<nav aria-label="Breadcrumb"><a href="/">Home</a></nav>` +
-        `<h1>${escapeHtml(brand.name)} Mobile Phones Price in Pakistan</h1>` +
-        `<p>Browse the latest ${escapeHtml(brand.name)} mobile phones with prices and specifications in Pakistan.</p>` +
-        (mobileLinks ? `<ul>${mobileLinks}</ul>` : ""),
+        `<h1>${escapeHtml(brand.name)} Mobile Prices in Pakistan</h1>` +
+        (brand.description ? `<p>${escapeHtml(brand.description)}</p>` : "") +
+        summary.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("") +
+        (mobileLinks ? `<h2>${escapeHtml(brand.name)} phones by price</h2><ul>${mobileLinks}</ul>` : ""),
     };
   }
 
-  return null;
+  return notFoundTags(baseUrl, reqPath);
 }
 
 function applyHeadTags(html: string, tags: HeadTags): string {
@@ -409,10 +533,18 @@ function applyHeadTags(html: string, tags: HeadTags): string {
     `<meta name="description" content="${escapeHtml(tags.description)}" />`,
   );
 
-  result = result.replace(
-    /<link rel="canonical" href=".*?"\s*\/?>/s,
-    `<link rel="canonical" href="${escapeHtml(tags.canonical)}" />`,
-  );
+  if (tags.noindex) {
+    // A noindex page shouldn't claim a canonical at all.
+    result = result.replace(
+      /<link rel="canonical" href=".*?"\s*\/?>/s,
+      `<meta name="robots" content="noindex,follow" />`,
+    );
+  } else {
+    result = result.replace(
+      /<link rel="canonical" href=".*?"\s*\/?>/s,
+      `<link rel="canonical" href="${escapeHtml(tags.canonical)}" />`,
+    );
+  }
 
   const jsonLdScripts = tags.jsonLd
     .map(
@@ -438,37 +570,51 @@ function applyHeadTags(html: string, tags: HeadTags): string {
 }
 
 // Injects real markup into the empty #root shell so bots/clients that don't
-// run the SPA's JS see an H1 and outgoing links instead of nothing. React's
-// createRoot().render() overwrites this on mount rather than reconciling
-// against it, so a mismatch here can't break the client app.
+// run the SPA's JS see the page's content. React's createRoot().render()
+// overwrites this on mount rather than reconciling against it, so a mismatch
+// here can't break the client app.
 function injectBodyHtml(html: string, bodyHtml: string): string {
   return html.replace('<div id="root"></div>', `<div id="root">${bodyHtml}</div>`);
 }
 
 const HOME_BODY_HTML =
   `<h1>Compare Mobile Phone Prices in Pakistan</h1>` +
-  `<p>Find the latest smartphone prices, specifications, and reviews from top brands.</p>`;
+  `<p>Find the latest smartphone prices and specifications from top brands, and compare phones side by side.</p>`;
 
-export async function injectSeoTags(
+export interface RenderedPage {
+  html: string;
+  status: number;
+}
+
+export async function renderSeoPage(
   html: string,
   req: { path: string },
   dataSource: HeadTagsDataSource = storage,
-): Promise<string> {
+): Promise<RenderedPage> {
   try {
     const tags = await resolveHeadTags(req.path, dataSource);
     const baseLinks = renderBaseLinks();
 
     if (!tags) {
-      const isHome = req.path === "/" || req.path === "";
-      return injectBodyHtml(html, baseLinks + (isHome ? HOME_BODY_HTML : ""));
+      // Only the homepage resolves to null.
+      return { html: injectBodyHtml(html, baseLinks + HOME_BODY_HTML), status: 200 };
     }
 
     const withHead = applyHeadTags(html, tags);
-    return injectBodyHtml(withHead, baseLinks + tags.bodyHtml);
+    return { html: injectBodyHtml(withHead, baseLinks + tags.bodyHtml), status: tags.status ?? 200 };
   } catch (error) {
     console.error("SEO injection failed for", req.path, error);
-    return html;
+    return { html, status: 200 };
   }
+}
+
+// Kept for callers that only need the HTML.
+export async function injectSeoTags(
+  html: string,
+  req: { path: string },
+  dataSource: HeadTagsDataSource = storage,
+): Promise<string> {
+  return (await renderSeoPage(html, req, dataSource)).html;
 }
 
 export function registerSeoPageRoutes(app: Express) {
@@ -485,8 +631,8 @@ export function registerSeoPageRoutes(app: Express) {
   app.get("*", async (req: Request, res: Response) => {
     try {
       const template = readTemplate();
-      const html = await injectSeoTags(template, req);
-      res.status(200).set({ "Content-Type": "text/html" }).end(html);
+      const page = await renderSeoPage(template, req);
+      res.status(page.status).set({ "Content-Type": "text/html" }).end(page.html);
     } catch (error) {
       console.error("Failed to serve SEO-rendered page:", error);
       res.status(500).send("Internal server error");

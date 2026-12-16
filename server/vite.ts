@@ -5,7 +5,7 @@ import { createServer as createViteServer, createLogger } from "vite";
 import { type Server } from "http";
 import viteConfig from "../vite.config.js";
 import { nanoid } from "nanoid";
-import { injectSeoTags } from "./seo-render.js";
+import { renderSeoPage } from "./seo-render.js";
 
 const viteLogger = createLogger();
 
@@ -70,8 +70,8 @@ export async function setupVite(app: Express, server: Server) {
       // NOTE: app.use("*", ...) mounts this middleware, so Express rewrites
       // req.path/req.url relative to the mount (collapsing it to "/").
       // req.originalUrl is unaffected, so build the path from that instead.
-      page = await injectSeoTags(page, { path: url.split("?")[0] });
-      res.status(200).set({ "Content-Type": "text/html" }).end(page);
+      const rendered = await renderSeoPage(page, { path: url.split("?")[0] });
+      res.status(rendered.status).set({ "Content-Type": "text/html" }).end(rendered.html);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
       next(e);
@@ -94,7 +94,7 @@ export function serveStatic(app: Express) {
   app.use("*", async (req, res) => {
     const template = await fs.promises.readFile(path.resolve(distPath, "index.html"), "utf-8");
     // Same req.path-collapses-to-"/" mounting quirk as the dev catch-all above.
-    const page = await injectSeoTags(template, { path: req.originalUrl.split("?")[0] });
-    res.status(200).set({ "Content-Type": "text/html" }).end(page);
+    const page = await renderSeoPage(template, { path: req.originalUrl.split("?")[0] });
+    res.status(page.status).set({ "Content-Type": "text/html" }).end(page.html);
   });
 }

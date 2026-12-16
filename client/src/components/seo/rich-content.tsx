@@ -1,11 +1,22 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Star, Calendar, Smartphone, Camera, Battery, Cpu, HardDrive, Wifi } from "lucide-react";
+import { Calendar, Smartphone, Camera, Battery, Cpu, HardDrive, Wifi } from "lucide-react";
 import { getProductImageUrl, PRODUCT_IMAGE_PLACEHOLDER_DATA_URI } from "@/lib/product-image";
 import type { Mobile } from "@shared/schema";
+import {
+  buildPhoneFaqs,
+  buildPhoneOverview,
+  formatPkr,
+  getPricePkr,
+  isEstimatedPrice,
+  priceTier,
+} from "@shared/phone-content";
 
 interface RichContentProps {
   mobile: Mobile;
+  // Every phone we list, used to say how this phone compares. Optional so the
+  // components still render (with less detail) while it loads.
+  catalogue?: Mobile[];
 }
 
 export function TechnicalHighlights({ mobile }: RichContentProps) {
@@ -59,82 +70,45 @@ export function TechnicalHighlights({ mobile }: RichContentProps) {
   );
 }
 
-export function PriceAnalysis({ mobile }: RichContentProps) {
-  // Extract numeric price for calculations
-  const numericPrice = parseInt(mobile.price?.replace(/[₨,\s]/g, '') || '0');
-  const priceRange = numericPrice < 50000 ? 'Budget-Friendly' : 
-                    numericPrice < 150000 ? 'Mid-Range' : 'Premium';
-  
-  const valueProposition = numericPrice < 50000 ? 
-    'Excellent value for money with essential features' :
-    numericPrice < 150000 ? 
-    'Perfect balance of features and affordability' :
-    'Premium experience with cutting-edge technology';
+export function PriceAnalysis({ mobile, catalogue = [] }: RichContentProps) {
+  const price = getPricePkr(mobile);
+  if (!price) return null;
+
+  const tier = priceTier(price);
+  const others = catalogue
+    .filter((m) => m.id !== mobile.id)
+    .map((m) => getPricePkr(m))
+    .filter((p): p is number => !!p);
+  const cheaper = others.filter((p) => p < price).length;
+  const share = others.length >= 10 ? Math.round((cheaper / others.length) * 100) : null;
 
   return (
     <section className="mb-8">
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">Price Analysis</h2>
+      <h2 className="text-2xl font-bold text-gray-900 mb-6">Price in Pakistan</h2>
       <Card>
         <CardContent className="p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <p className="text-3xl font-bold text-green-600">{mobile.price}</p>
-              <Badge variant="secondary" className="mt-2">{priceRange}</Badge>
-            </div>
-            <div className="text-right">
-              <div className="flex items-center">
-                {[1,2,3,4,5].map((star) => (
-                  <Star key={star} className="w-4 h-4 fill-yellow-400 text-yellow-400" />
-                ))}
-                <span className="ml-2 text-sm text-gray-600">4.2/5 (156 reviews)</span>
-              </div>
-              <p className="text-sm text-gray-600 mt-1">Based on user feedback</p>
-            </div>
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <p className="text-3xl font-bold text-green-600">{formatPkr(price)}</p>
+            <Badge variant="secondary" className="capitalize">{tier}</Badge>
+            {isEstimatedPrice(mobile) && <Badge variant="outline">Estimated</Badge>}
           </div>
-          <p className="text-gray-700">{valueProposition}</p>
-          <div className="mt-4 p-3 bg-blue-50 rounded-lg">
-            <p className="text-sm text-blue-800">
-              💡 <strong>Price Tip:</strong> This price is competitive in the Pakistani market. 
-              Consider checking multiple retailers for the best deals.
+          {share !== null && (
+            <p className="text-gray-700">
+              Priced higher than about {share}% of the {others.length} phones we list.
             </p>
-          </div>
+          )}
+          <p className="text-sm text-gray-500 mt-2">
+            Shop prices can differ slightly between cities and retailers.
+          </p>
         </CardContent>
       </Card>
     </section>
   );
 }
 
-export function FrequentlyAskedQuestions({ mobile }: RichContentProps) {
-  const faqs = [
-    {
-      question: `What is the current price of ${mobile.name} in Pakistan?`,
-      answer: `The ${mobile.name} is currently priced at ${mobile.price} in Pakistan. Prices may vary slightly between different retailers and cities. For the most accurate pricing, we recommend checking with local retailers or authorized dealers.`
-    },
-    {
-      question: `What are the key features of ${mobile.name}?`,
-      answer: `Key features include ${mobile.shortSpecs.ram} RAM, ${mobile.shortSpecs.storage} storage, ${mobile.shortSpecs.camera} camera system, and ${mobile.shortSpecs.battery || 'advanced battery technology'}. The device runs on the latest Android/iOS operating system and offers excellent performance for daily use.`
-    },
-    {
-      question: `Is ${mobile.name} worth buying in 2025?`,
-      answer: `${mobile.name} offers excellent value with modern features and reliable performance. It's a solid choice for users looking for ${mobile.shortSpecs.ram} RAM and ${mobile.shortSpecs.camera} camera capabilities. The device provides good performance-to-price ratio in the Pakistani market.`
-    },
-    {
-      question: `Where can I buy ${mobile.name} in Pakistan?`,
-      answer: `You can purchase ${mobile.name} from authorized ${mobile.brand} dealers, major electronics stores, and reputable online retailers across Pakistan. Popular stores include Daraz, Shophive, and local mobile markets in major cities like Karachi, Lahore, and Islamabad.`
-    },
-    {
-      question: `Does ${mobile.name} support 5G?`,
-      answer: `Please check the detailed specifications for network connectivity information. Most modern smartphones including ${mobile.name} support advanced network technologies. For 5G support specifically, refer to the network specifications section on this page.`
-    },
-    {
-      question: `What is the battery life of ${mobile.name}?`,
-      answer: `The ${mobile.name} features ${mobile.shortSpecs.battery || 'a high-capacity battery'} that provides excellent battery life for daily use. With normal usage including calls, browsing, and social media, you can expect a full day of battery life. Battery performance may vary based on usage patterns and settings.`
-    },
-    {
-      question: `How much RAM and storage does ${mobile.name} have?`,
-      answer: `The ${mobile.name} comes with ${mobile.shortSpecs.ram} RAM and ${mobile.shortSpecs.storage} internal storage. This configuration provides smooth multitasking and ample space for apps, photos, videos, and other files. The device offers excellent performance for most daily tasks and entertainment needs.`
-    }
-  ];
+export function FrequentlyAskedQuestions({ mobile, catalogue = [] }: RichContentProps) {
+  const faqs = buildPhoneFaqs(mobile as any, catalogue as any);
+  if (faqs.length === 0) return null;
 
   return (
     <section className="mb-8">
@@ -208,54 +182,20 @@ export function ComparisonSuggestions({ mobile, relatedMobiles }: RichContentPro
   );
 }
 
-export function ExpertReview({ mobile }: RichContentProps) {
+// Plain, factual overview built from the phone's own data. Replaces the old
+// "Expert Review", which showed the same made-up rating, pros and cons on
+// every phone.
+export function PhoneOverview({ mobile, catalogue = [] }: RichContentProps) {
+  const paragraphs = buildPhoneOverview(mobile as any, catalogue as any);
+  if (paragraphs.length === 0) return null;
   return (
     <section className="mb-8">
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">Expert Review</h2>
+      <h2 className="text-2xl font-bold text-gray-900 mb-6">{mobile.name} Overview</h2>
       <Card>
-        <CardContent className="p-6">
-          <div className="flex items-center mb-4">
-            <div className="flex">
-              {[1,2,3,4,5].map((star) => (
-                <Star key={star} className={`w-5 h-5 ${star <= 4 ? 'fill-yellow-400 text-yellow-400' : 'text-gray-300'}`} />
-              ))}
-            </div>
-            <span className="ml-2 text-lg font-semibold">4.2/5</span>
-          </div>
-          
-          <div className="prose max-w-none">
-            <p className="text-gray-700 mb-4">
-              The <strong>{mobile.name}</strong> stands out in the competitive smartphone market with its 
-              impressive <strong>{mobile.shortSpecs.camera}</strong> camera system and <strong>{mobile.shortSpecs.ram}</strong> RAM 
-              configuration. Released in <strong>{mobile.releaseDate}</strong>, this device offers excellent value 
-              for users seeking reliable performance.
-            </p>
-            
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Pros:</h3>
-            <ul className="list-disc list-inside text-gray-700 mb-4">
-              <li>Excellent {mobile.shortSpecs.camera} camera system with advanced features</li>
-              <li>Smooth performance with {mobile.shortSpecs.ram} RAM</li>
-              <li>Generous {mobile.shortSpecs.storage} internal storage capacity</li>
-              <li>Competitive pricing in the Pakistani market</li>
-              <li>Regular software updates and security patches</li>
-            </ul>
-
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Cons:</h3>
-            <ul className="list-disc list-inside text-gray-700 mb-4">
-              <li>Battery life could be improved for heavy usage</li>
-              <li>Limited availability in some smaller cities</li>
-              <li>No wireless charging support</li>
-            </ul>
-
-            <div className="bg-green-50 p-4 rounded-lg mt-4">
-              <h3 className="text-lg font-semibold text-green-800 mb-2">Bottom Line:</h3>
-              <p className="text-green-700">
-                The {mobile.name} is a solid choice for users looking for a reliable smartphone with 
-                good camera capabilities and performance. At {mobile.price}, it offers competitive 
-                value in the Pakistani market.
-              </p>
-            </div>
-          </div>
+        <CardContent className="p-6 space-y-3">
+          {paragraphs.map((p, i) => (
+            <p key={i} className="text-gray-700">{p}</p>
+          ))}
         </CardContent>
       </Card>
     </section>

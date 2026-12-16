@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../shared/schema.ts";
 import { eq, and } from "drizzle-orm";
 import { brands, mobiles, blogPosts } from "../../shared/schema.ts";
-import { injectSeoTags, type HeadTagsDataSource } from "../../server/seo-render.ts";
+import { renderSeoPage, type HeadTagsDataSource } from "../../server/seo-render.ts";
 
 // Every page route (product pages, brand pages, everything else /* falls
 // through to) is proxied here by netlify.toml so it can get a per-page
@@ -81,12 +81,16 @@ export const handler: Handler = async (event) => {
         const [post] = await db.select().from(blogPosts).where(eq(blogPosts.slug, slug));
         return post;
       },
+      async getAllMobiles() {
+        return await db.select().from(mobiles);
+      },
     };
 
-    const html = await injectSeoTags(template, { path: event.path }, dataSource);
+    const page = await renderSeoPage(template, { path: event.path }, dataSource);
+    const html = page.html;
 
     return {
-      statusCode: 200,
+      statusCode: page.status,
       headers: {
         'Content-Type': 'text/html; charset=UTF-8',
         'Cache-Control': 'public, max-age=60, s-maxage=3600',

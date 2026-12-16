@@ -274,10 +274,13 @@ export const handler: Handler = async (event, context) => {
 
     // Sitemap XML endpoint
     if (path === '/sitemap.xml' && method === 'GET') {
-      const allMobiles = await db.select().from(mobiles);
-      const allBrands = await db.select().from(brands);
-      
-      const entries = generateSitemapEntries(allMobiles, allBrands);
+      const [allMobiles, allBrands, allPosts] = await Promise.all([
+        db.select().from(mobiles),
+        db.select().from(brands),
+        db.select().from(blogPosts),
+      ]);
+
+      const entries = generateSitemapEntries(allMobiles, allBrands, allPosts);
       const xml = generateSitemapXML(entries);
       
       return {

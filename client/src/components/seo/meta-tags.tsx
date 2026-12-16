@@ -95,7 +95,7 @@ export function RichMetaTags({ mobile, brand, page = 'home', useAI = false }: Me
     if (brand) {
       return `${brand.name} mobile, ${brand.name} price, ${brand.name} smartphones, mobile phones Pakistan, ${brand.name} latest models`;
     }
-    return 'mobile price Pakistan, smartphone comparison, mobile specifications, phone reviews, latest mobiles 2025';
+    return 'mobile price Pakistan, smartphone comparison, mobile specifications, phone reviews, latest mobiles';
   };
 
   const generateAlternateTags = () => {

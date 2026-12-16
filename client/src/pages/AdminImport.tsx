@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, Database, Link2, Save, Plus, Trash2, Star } from 'lucide-react';
 import { apiRequest } from '@/lib/queryClient';
 import { ProtectedAdmin } from '@/components/admin/protected-admin';
+import { BulkCsvImport } from '@/components/admin/BulkCsvImport';
 
 interface ImportStatus {
   totalBrands: number;
@@ -270,6 +271,9 @@ function AdminImport() {
             )}
           </CardContent>
         </Card>
+
+        {/* Many phones at once from a CSV file */}
+        {!draft && <BulkCsvImport />}
 
         {/* Draft Review */}
         {draft && (

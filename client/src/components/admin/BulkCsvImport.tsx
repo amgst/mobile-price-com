@@ -113,6 +113,7 @@ async function importRow(row: Row): Promise<'saved' | 'updated' | 'deleted'> {
       }
       if (row.release_date) patch.releaseDate = row.release_date.trim();
       if (row.image_url) patch.imageUrl = await mirrorOne(row.image_url);
+      if (Object.keys(patch).length === 0) throw new Error('nothing to change: fill in price_pkr, image_url, release_date or name');
       await apiRequest(`/api/admin/mobiles/${id}`, {
         method: 'PUT',
         body: JSON.stringify(patch),

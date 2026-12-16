@@ -9,7 +9,6 @@ import { formatCompactCamera, formatCompactDisplay, formatCompactProcessor, hasM
 import { formatMobilePrice } from "@/lib/price";
 import {
   Heart,
-  Share2,
   Plus,
   Check,
   Sparkles,
@@ -260,9 +259,6 @@ export function MobileHero({ mobile }: MobileHeroProps) {
                   <Button onClick={handleAddToCompare} variant={inCompare ? "secondary" : "default"}>
                     {inCompare ? <Check className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
                     {inCompare ? "In Compare" : "Add to Compare"}
-                  </Button>
-                  <Button variant="outline">
-                    <Share2 className="mr-2 h-4 w-4" /> Share
                   </Button>
                 </div>
               </div>

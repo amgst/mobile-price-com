@@ -215,7 +215,7 @@ function renderBaseLinks(): string {
     { name: "Oppo", slug: "oppo" },
     { name: "Vivo", slug: "vivo" },
   ];
-  const budgets = PRICE_PAGES.filter((p) => [20000, 30000, 50000, 100000].includes(p.max ?? 0)).map((p) => ({
+  const budgets = PRICE_PAGES.filter((p) => [50000, 100000, 200000].includes(p.max ?? 0) || p.slug === "mobiles-above-200000").map((p) => ({
     label: `Mobiles ${p.label}`,
     href: pricePagePath(p),
   }));

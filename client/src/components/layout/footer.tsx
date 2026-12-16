@@ -1,4 +1,6 @@
 import { Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import { indexablePricePages, pricePagePath } from "@shared/landing-pages";
 import { Smartphone } from "lucide-react";
 
 export function Footer() {
@@ -18,13 +20,27 @@ export function Footer() {
     { name: "Contact Us", href: "/contact" },
   ];
 
-  const priceRanges = [
-    { name: "Under Rs 20,000", href: "/mobiles-under-20000" },
-    { name: "Under Rs 30,000", href: "/mobiles-under-30000" },
+  // Budget links: only pages that have phones in them, so none leads to an empty page.
+  const { data: mobiles } = useQuery<any[]>({ queryKey: ["/api/mobiles"], staleTime: 5 * 60 * 1000 });
+  const fallbackRanges = [
     { name: "Under Rs 50,000", href: "/mobiles-under-50000" },
     { name: "Under Rs 100,000", href: "/mobiles-under-100000" },
+    { name: "Under Rs 200,000", href: "/mobiles-under-200000" },
     { name: "Above Rs 200,000", href: "/mobiles-above-200000" },
   ];
+  const preferred = [30000, 40000, 50000, 100000, 200000];
+  const liveRanges = (mobiles?.length ? indexablePricePages(mobiles) : [])
+    .filter((p) => p.max === null || preferred.includes(p.max))
+    .map((p) => ({
+      name: p.max !== null ? `Under Rs ${p.max.toLocaleString("en-US")}` : `Above Rs ${(p.min ?? 0).toLocaleString("en-US")}`,
+      href: pricePagePath(p),
+    }));
+  // Keep the footer short: the cheapest budgets, then the top one.
+  const priceRanges = liveRanges.length
+    ? liveRanges.length > 5
+      ? [...liveRanges.slice(0, 4), liveRanges[liveRanges.length - 1]]
+      : liveRanges
+    : fallbackRanges;
 
   return (
     <footer className="bg-gray-900 text-white">

@@ -244,8 +244,13 @@ export function buildPricePage(def: PricePageDef, catalogue: PhoneLike[]): Price
     }
   }
 
+  // Link only to nearby budgets that actually have phones, so no link leads to an empty page.
   const idx = PRICE_PAGES.indexOf(def);
-  const related = PRICE_PAGES.filter((_, i) => i !== idx && Math.abs(i - idx) <= 2);
+  const related = indexablePricePages(catalogue)
+    .filter((p) => p !== def)
+    .sort((a, b) => Math.abs(PRICE_PAGES.indexOf(a) - idx) - Math.abs(PRICE_PAGES.indexOf(b) - idx))
+    .slice(0, 4)
+    .sort((a, b) => PRICE_PAGES.indexOf(a) - PRICE_PAGES.indexOf(b));
 
   return {
     def,

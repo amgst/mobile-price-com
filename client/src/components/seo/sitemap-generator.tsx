@@ -1,5 +1,5 @@
-// This would be used for generating XML sitemaps dynamically
-// For now, we'll create the structure that can be used server-side
+// Builds the XML sitemap. Used by the Netlify function and the Express server.
+import { indexablePricePages, pricePagePath, suggestedComparisons } from "../../../../shared/landing-pages.js";
 
 export interface SitemapEntry {
   loc: string;
@@ -57,6 +57,17 @@ export function generateSitemapEntries(mobiles: any[], brands: any[], blogPosts:
     .forEach((post) => {
       add(`/blog/${post.slug}`, toIso(post.publishedAt), 'monthly', 0.6);
     });
+
+  // Budget pages ("mobiles under Rs 50,000"), only those with enough phones
+  const catalogueDate = latest(allMobileDates);
+  indexablePricePages(validMobiles).forEach((def) => {
+    add(pricePagePath(def), catalogueDate, 'weekly', 0.8);
+  });
+
+  // Phone-vs-phone comparisons: each phone against its closest rivals in price
+  suggestedComparisons(validMobiles, 2).forEach((pair) => {
+    add(`/compare/${pair.slug}`, latest([mobileDate(pair.a), mobileDate(pair.b)]), 'monthly', 0.6);
+  });
 
   // Static pages worth indexing (search results are noindex, so not listed)
   [

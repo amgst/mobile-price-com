@@ -29,6 +29,9 @@ import Sitemap from "@/pages/sitemap";
 import Sell from "@/pages/sell";
 import UsedPhones from "@/pages/used-phones";
 import UsedPhoneDetail from "@/pages/used-phone-detail";
+import PriceBand from "@/pages/price-band";
+import ComparePair from "@/pages/compare-pair";
+import { PRICE_PAGES } from "@shared/landing-pages";
 
 function Router() {
   return (
@@ -38,6 +41,7 @@ function Router() {
       <Route path="/brands" component={Brands} />
       <Route path="/search" component={Search} />
       <Route path="/compare" component={Compare} />
+      <Route path="/compare/:pair" component={ComparePair} />
       <Route path="/reviews" component={Reviews} />
       <Route path="/guide" component={Guide} />
       <Route path="/contact" component={Contact} />
@@ -54,6 +58,9 @@ function Router() {
       <Route path="/admin/blog" component={AdminBlog} />
       <Route path="/admin/login" component={AdminLogin} />
       <Route path="/export" component={Export} />
+      {PRICE_PAGES.map((p) => (
+        <Route key={p.slug} path={`/${p.slug}`} component={PriceBand} />
+      ))}
       <Route path="/:brand" component={BrandCategory} />
       <Route path="/:brand/:model" component={MobileDetail} />
       <Route component={NotFound} />

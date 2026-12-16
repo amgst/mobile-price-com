@@ -1,4 +1,4 @@
-import { useParams } from "wouter";
+import { Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
@@ -7,8 +7,9 @@ import { SEOHead } from "@/components/seo/seo-head";
 import { RichMetaTags } from "@/components/seo/meta-tags";
 import { generateProductSchema, generateBreadcrumbSchema, generateFAQSchema } from "@/components/seo/structured-data";
 import { generateOGImageUrl } from "@/lib/seo-utils";
-import { TechnicalHighlights, PriceAnalysis, FrequentlyAskedQuestions, ComparisonSuggestions, PhoneOverview } from "@/components/seo/rich-content";
+import { TechnicalHighlights, PriceAnalysis, FrequentlyAskedQuestions, PhoneOverview } from "@/components/seo/rich-content";
 import { findPriceRivals, fullPhoneName, getPricePkr, formatPkr } from "@shared/phone-content";
+import { comparisonPath, pricePageForPhone, pricePagePath } from "@shared/landing-pages";
 import { ComparisonTable } from "@/components/seo/comparison-table";
 import { InternalLinks } from "@/components/seo/internal-links";
 import { LastUpdated } from "@/components/seo/last-updated";
@@ -202,8 +203,24 @@ export default function MobileDetail() {
           {/* Comparison Table - SEO Rich Content */}
           <ComparisonTable mobile={mobile} relatedMobiles={relatedMobiles} />
 
-          {/* Comparison Suggestions - Rich Content */}
-          <ComparisonSuggestions mobile={mobile} relatedMobiles={relatedMobiles} />
+          {/* Head-to-head comparison pages with the closest rivals in price */}
+          {priceRivals.length > 0 && (
+            <section className="mb-8">
+              <h2 className="text-2xl font-bold text-gray-900 mb-4">Compare the {fullPhoneName(mobile as any)}</h2>
+              <ul className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {priceRivals.slice(0, 3).map((rival) => (
+                  <li key={rival.id}>
+                    <Link
+                      href={comparisonPath(mobile as any, rival as any)}
+                      className="block bg-white border rounded-lg p-4 hover:border-blue-500 hover:text-blue-600"
+                    >
+                      {fullPhoneName(mobile as any)} vs {fullPhoneName(rival as any)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* Other brands at the same price */}
           {priceRivals.length > 0 && (
@@ -214,6 +231,18 @@ export default function MobileDetail() {
                   <MobileCard key={rival.id} mobile={rival} />
                 ))}
               </div>
+              {(() => {
+                const budget = pricePageForPhone(mobile as any);
+                return budget ? (
+                  <p className="mt-4 text-gray-700">
+                    See all{" "}
+                    <Link href={pricePagePath(budget)} className="text-blue-600 hover:underline">
+                      mobiles {budget.label}
+                    </Link>
+                    .
+                  </p>
+                ) : null;
+              })()}
             </section>
           )}
 

@@ -19,11 +19,11 @@ export function Footer() {
   ];
 
   const priceRanges = [
-    { name: "Under $200", href: "/search?price=0-20000" },
-    { name: "$200 - $500", href: "/search?price=20000-50000" },
-    { name: "$500 - $1000", href: "/search?price=50000-100000" },
-    { name: "$1000 - $2000", href: "/search?price=100000-200000" },
-    { name: "Above $2000", href: "/search?price=200000-999999" },
+    { name: "Under Rs 20,000", href: "/mobiles-under-20000" },
+    { name: "Under Rs 30,000", href: "/mobiles-under-30000" },
+    { name: "Under Rs 50,000", href: "/mobiles-under-50000" },
+    { name: "Under Rs 100,000", href: "/mobiles-under-100000" },
+    { name: "Above Rs 200,000", href: "/mobiles-above-200000" },
   ];
 
   return (

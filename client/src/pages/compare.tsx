@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useCompare } from "@/hooks/use-compare";
 import { Header } from "@/components/layout/header";
@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { SafeImage } from "@/components/ui/safe-image";
 import { Search, X, Plus } from "lucide-react";
 import type { Mobile } from "@shared/schema";
+import { fullPhoneName } from "@shared/phone-content";
+import { suggestedComparisons } from "@shared/landing-pages";
 
 export default function Compare() {
   const [location, setLocation] = useLocation();
@@ -293,6 +295,26 @@ export default function Compare() {
               <p className="text-gray-600">Use the search above to add phones to compare their specifications.</p>
             </div>
           )}
+
+          {/* Ready-made head-to-head pages */}
+          {allMobiles && allMobiles.length > 1 && (() => {
+            const pairs = suggestedComparisons(allMobiles as any, 2).slice(0, 30);
+            if (!pairs.length) return null;
+            return (
+              <section className="mt-12">
+                <h2 className="text-2xl font-bold text-gray-900 mb-4">Popular comparisons</h2>
+                <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {pairs.map((pair) => (
+                    <li key={pair.slug}>
+                      <Link href={`/compare/${pair.slug}`} className="text-blue-600 hover:underline">
+                        {fullPhoneName(pair.a)} vs {fullPhoneName(pair.b)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })()}
         </main>
 
         <Footer />

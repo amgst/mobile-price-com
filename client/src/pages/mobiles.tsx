@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
@@ -9,6 +9,7 @@ import { MobileCard } from "@/components/mobile/mobile-card";
 import { Button } from "@/components/ui/button";
 import { PRICE_RANGES } from "@/data/mobiles";
 import type { Mobile } from "@shared/schema";
+import { indexablePricePages, pricePagePath } from "@shared/landing-pages";
 
 export default function Mobiles() {
   const [location, setLocation] = useLocation();
@@ -28,6 +29,11 @@ export default function Mobiles() {
   const { data: mobiles, isLoading } = useQuery<Mobile[]>({
     queryKey: [`/api/mobiles${priceQuery}`],
   });
+
+  const { data: catalogue } = useQuery<Mobile[]>({
+    queryKey: ["/api/mobiles"],
+  });
+  const budgetPages = catalogue ? indexablePricePages(catalogue as any) : [];
 
   useEffect(() => {
     const [, search] = location.split("?");
@@ -170,6 +176,23 @@ export default function Mobiles() {
                 </div>
               )}
             </>
+          )}
+
+          {budgetPages.length > 0 && (
+            <section className="mt-12">
+              <h2 className="text-2xl font-bold text-gray-900 mb-4">Mobiles by budget</h2>
+              <div className="flex flex-wrap gap-3">
+                {budgetPages.map((d) => (
+                  <Link
+                    key={d.slug}
+                    href={pricePagePath(d)}
+                    className="px-4 py-2 bg-white border rounded-full text-sm text-gray-700 hover:border-blue-500 hover:text-blue-600"
+                  >
+                    Mobiles {d.label}
+                  </Link>
+                ))}
+              </div>
+            </section>
           )}
         </main>
 

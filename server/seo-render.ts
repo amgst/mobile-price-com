@@ -16,6 +16,21 @@ import {
   phonePath,
   stripHtml,
 } from "../shared/phone-content.js";
+import {
+  type ComparisonContent,
+  type PricePageContent,
+  PRICE_PAGES,
+  buildComparison,
+  buildPricePage,
+  comparisonPath,
+  comparisonsForPhone,
+  findPricePage,
+  indexablePricePages,
+  parseComparisonSlug,
+  pricePageForPhone,
+  pricePagePath,
+  suggestedComparisons,
+} from "../shared/landing-pages.js";
 
 function getBaseUrl(): string {
   return process.env.VITE_SITE_URL || "https://mobile-price.com";
@@ -198,6 +213,10 @@ function renderBaseLinks(): string {
     { name: "Oppo", slug: "oppo" },
     { name: "Vivo", slug: "vivo" },
   ];
+  const budgets = PRICE_PAGES.filter((p) => [20000, 30000, 50000, 100000].includes(p.max ?? 0)).map((p) => ({
+    label: `Mobiles ${p.label}`,
+    href: pricePagePath(p),
+  }));
   const footer = [
     { label: "Buying Guide", href: "/guide" },
     { label: "Contact Us", href: "/contact" },
@@ -211,6 +230,7 @@ function renderBaseLinks(): string {
   return (
     `<nav aria-label="Primary">${nav.map((i) => link(i.href, i.label)).join(" ")}</nav>` +
     `<nav aria-label="Brands">${brands.map((b) => link(`/${b.slug}`, b.name)).join(" ")}</nav>` +
+    `<nav aria-label="Budget">${budgets.map((i) => link(i.href, i.label)).join(" ")}</nav>` +
     `<nav aria-label="Footer">${footer.map((i) => link(i.href, i.label)).join(" ")}</nav>`
   );
 }
@@ -346,6 +366,128 @@ function phoneListItem(m: any): string {
   }</li>`;
 }
 
+function compareTable(c: ComparisonContent): string {
+  const head = `<tr><th scope="col">Spec</th><th scope="col">${escapeHtml(fullPhoneName(c.a))}</th><th scope="col">${escapeHtml(fullPhoneName(c.b))}</th></tr>`;
+  const row = (r: { label: string; a: string; b: string }) =>
+    `<tr><th scope="row">${escapeHtml(r.label)}</th><td>${escapeHtml(r.a)}</td><td>${escapeHtml(r.b)}</td></tr>`;
+  let html = c.keyRows.length ? `<h2>Key specs side by side</h2><table><thead>${head}</thead><tbody>${c.keyRows.map(row).join("")}</tbody></table>` : "";
+  if (c.specGroups.length) {
+    html +=
+      `<h2>Full specifications</h2>` +
+      c.specGroups
+        .map((g) => `<h3>${escapeHtml(g.category)}</h3><table><thead>${head}</thead><tbody>${g.rows.map(row).join("")}</tbody></table>`)
+        .join("");
+  }
+  return html;
+}
+
+function comparisonLinks(phone: any, others: any[]): string {
+  return others
+    .map((o) => `<li><a href="${escapeHtml(comparisonPath(phone, o))}">${escapeHtml(fullPhoneName(phone))} vs ${escapeHtml(fullPhoneName(o))}</a></li>`)
+    .join("");
+}
+
+function renderComparisonTags(c: ComparisonContent, baseUrl: string): HeadTags {
+  const nameA = fullPhoneName(c.a);
+  const nameB = fullPhoneName(c.b);
+  const jsonLd: object[] = [
+    generateBreadcrumbSchema(
+      [
+        { label: "Home", href: "/" },
+        { label: "Compare", href: "/compare" },
+        { label: `${nameA} vs ${nameB}`, href: c.path },
+      ],
+      baseUrl,
+    ),
+  ];
+  const faqSchema = faqJsonLd(c.faqs);
+  if (faqSchema) jsonLd.push(faqSchema);
+  const more = comparisonLinks(c.a, c.moreForA) + comparisonLinks(c.b, c.moreForB);
+  return {
+    title: `${c.title} | Mobile Price`,
+    description: c.description,
+    canonical: `${baseUrl}${c.path}`,
+    ogImage: (c.a as any).imageUrl || `${baseUrl}/images/og-default-mobile.jpg`,
+    jsonLd,
+    bodyHtml:
+      `<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/compare">Compare</a></nav>` +
+      `<h1>${escapeHtml(c.h1)}</h1>` +
+      c.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("") +
+      (c.differences.length
+        ? `<h2>Main differences</h2><ul>${c.differences.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>`
+        : "") +
+      compareTable(c) +
+      renderFaqHtml(c.faqs, `${nameA} vs ${nameB}`) +
+      `<h2>See each phone</h2><ul>${phoneListItem(c.a)}${phoneListItem(c.b)}</ul>` +
+      (more ? `<h2>More comparisons</h2><ul>${more}</ul>` : ""),
+  };
+}
+
+function renderPricePageTags(page: PricePageContent, baseUrl: string): HeadTags {
+  const path = pricePagePath(page.def);
+  const jsonLd: object[] = [
+    generateBreadcrumbSchema(
+      [
+        { label: "Home", href: "/" },
+        { label: page.h1, href: path },
+      ],
+      baseUrl,
+    ),
+  ];
+  if (page.phones.length) {
+    jsonLd.push({
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      name: page.h1,
+      numberOfItems: page.phones.length,
+      itemListElement: page.phones.slice(0, 50).map((m, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        url: `${baseUrl}${phonePath(m)}`,
+        name: fullPhoneName(m),
+      })),
+    });
+  }
+  const faqSchema = faqJsonLd(page.faqs);
+  if (faqSchema) jsonLd.push(faqSchema);
+  return {
+    title: `${page.title} | Mobile Price`,
+    description: page.description,
+    canonical: `${baseUrl}${path}`,
+    ogImage: `${baseUrl}/images/og-default.jpg`,
+    jsonLd,
+    noindex: !page.indexable,
+    bodyHtml:
+      `<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/mobiles">Mobiles</a></nav>` +
+      `<h1>${escapeHtml(page.h1)}</h1>` +
+      page.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("") +
+      (page.picks.length
+        ? `<h2>Quick picks</h2><ul>${page.picks
+            .map(
+              (p) =>
+                `<li>${escapeHtml(p.label)}: <a href="${escapeHtml(phonePath(p.phone))}">${escapeHtml(fullPhoneName(p.phone))}</a> (${escapeHtml(p.detail)})</li>`,
+            )
+            .join("")}</ul>`
+        : "") +
+      (page.phones.length
+        ? `<h2>All phones ${escapeHtml(page.def.label)}</h2><ol>${page.phones.slice(0, 100).map(phoneListItem).join("")}</ol>`
+        : `<p>We don't list any phones in this budget yet.</p>`) +
+      renderFaqHtml(page.faqs, page.h1) +
+      `<h2>Other budgets</h2><ul>${page.related
+        .map((d) => `<li><a href="${escapeHtml(pricePagePath(d))}">Mobiles ${escapeHtml(d.label)}</a></li>`)
+        .join("")}</ul>`,
+  };
+}
+
+async function loadCatalogue(dataSource: HeadTagsDataSource): Promise<any[]> {
+  if (!dataSource.getAllMobiles) return [];
+  try {
+    return await dataSource.getAllMobiles();
+  } catch {
+    return [];
+  }
+}
+
 export async function resolveHeadTags(
   reqPath: string,
   dataSource: HeadTagsDataSource = storage,
@@ -361,6 +503,23 @@ export async function resolveHeadTags(
 
   if (segments.length === 0) return null;
 
+  // Phone-vs-phone pages: /compare/<slug-a>-vs-<slug-b>
+  if (segments[0] === "compare" && segments.length === 2) {
+    const catalogue = await loadCatalogue(dataSource);
+    const pair = parseComparisonSlug(segments[1], catalogue);
+    if (!pair) return notFoundTags(baseUrl, reqPath);
+    return renderComparisonTags(buildComparison(pair.a, pair.b, catalogue), baseUrl);
+  }
+
+  // Budget pages: /mobiles-under-50000
+  if (segments.length === 1) {
+    const def = findPricePage(segments[0]);
+    if (def) {
+      const catalogue = await loadCatalogue(dataSource);
+      return renderPricePageTags(buildPricePage(def, catalogue), baseUrl);
+    }
+  }
+
   const staticPage = STATIC_PAGES[segments[0]];
   if (staticPage) {
     const rest = segments.slice(1);
@@ -368,13 +527,32 @@ export async function resolveHeadTags(
       return notFoundTags(baseUrl, reqPath);
     }
     const isSub = rest.length > 0;
+    let extra = "";
+    if (!isSub && (segments[0] === "compare" || segments[0] === "mobiles")) {
+      const catalogue = await loadCatalogue(dataSource);
+      if (segments[0] === "compare") {
+        const pairs = suggestedComparisons(catalogue, 2).slice(0, 60);
+        if (pairs.length) {
+          extra = `<h2>Popular comparisons</h2><ul>${pairs
+            .map((p) => `<li><a href="/compare/${escapeHtml(p.slug)}">${escapeHtml(fullPhoneName(p.a))} vs ${escapeHtml(fullPhoneName(p.b))}</a></li>`)
+            .join("")}</ul>`;
+        }
+      } else {
+        const budgets = indexablePricePages(catalogue);
+        if (budgets.length) {
+          extra = `<h2>Mobiles by budget</h2><ul>${budgets
+            .map((d) => `<li><a href="${escapeHtml(pricePagePath(d))}">Mobiles ${escapeHtml(d.label)}</a></li>`)
+            .join("")}</ul>`;
+        }
+      }
+    }
     return {
       title: staticPage.title,
       description: staticPage.description,
       canonical: `${baseUrl}/${segments.join("/")}`,
       ogImage: `${baseUrl}/images/og-default.jpg`,
       jsonLd: [],
-      bodyHtml: isSub ? "" : `<h1>${escapeHtml(staticPage.h1)}</h1><p>${escapeHtml(staticPage.description)}</p>`,
+      bodyHtml: isSub ? "" : `<h1>${escapeHtml(staticPage.h1)}</h1><p>${escapeHtml(staticPage.description)}</p>${extra}`,
       noindex: staticPage.noindex,
     };
   }
@@ -444,6 +622,8 @@ export async function resolveHeadTags(
     const overview = buildPhoneOverview(mobile, catalogue);
     const faqs = buildPhoneFaqs(mobile, catalogue);
     const rivals = findPriceRivals(mobile, catalogue, 6);
+    const compareWith = comparisonsForPhone(mobile, catalogue, 3);
+    const budgetPage = pricePageForPhone(mobile);
 
     const relatedLinks = brandMobiles
       .filter((m) => m.slug !== mobileSlug)
@@ -478,6 +658,10 @@ export async function resolveHeadTags(
         renderSpecsTable(mobile) +
         (rivals.length
           ? `<h2>Phones at a similar price</h2><ul>${rivals.map(phoneListItem).join("")}</ul>`
+          : "") +
+        (compareWith.length ? `<h2>Compare the ${escapeHtml(fullName)}</h2><ul>${comparisonLinks(mobile, compareWith)}</ul>` : "") +
+        (budgetPage
+          ? `<p>See all <a href="${escapeHtml(pricePagePath(budgetPage))}">mobiles ${escapeHtml(budgetPage.label)}</a>.</p>`
           : "") +
         renderFaqHtml(faqs, fullName) +
         (relatedLinks ? `<h2>More ${escapeHtml(brandName)} phones</h2><ul>${relatedLinks}</ul>` : ""),

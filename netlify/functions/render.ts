@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../shared/schema.ts";
 import { eq, and } from "drizzle-orm";
 import { brands, mobiles, blogPosts } from "../../shared/schema.ts";
-import { renderSeoPage, type HeadTagsDataSource } from "../../server/seo-render.ts";
+import { renderSeoPage, withoutCanonical, type HeadTagsDataSource } from "../../server/seo-render.ts";
 
 // Every page route (product pages, brand pages, everything else /* falls
 // through to) is proxied here by netlify.toml so it can get a per-page
@@ -86,6 +86,18 @@ async function getTemplate(host: string, proto: string): Promise<string> {
   return html;
 }
 
+function temporarilyUnavailable(body: string) {
+  return {
+    statusCode: 503,
+    headers: {
+      'Content-Type': 'text/html; charset=UTF-8',
+      'Cache-Control': 'no-store',
+      'Retry-After': '120',
+    },
+    body,
+  };
+}
+
 export const handler: Handler = async (event) => {
   const host = event.headers.host || 'mobile-price.com';
   const proto = event.headers['x-forwarded-proto'] || 'https';
@@ -125,7 +137,7 @@ export const handler: Handler = async (event) => {
     };
 
     const page = await renderSeoPage(template, { path: event.path }, dataSource);
-    const html = page.html;
+    if (page.status === 503) return temporarilyUnavailable(page.html);
 
     return {
       statusCode: page.status,
@@ -133,16 +145,14 @@ export const handler: Handler = async (event) => {
         'Content-Type': 'text/html; charset=UTF-8',
         'Cache-Control': 'public, max-age=60, s-maxage=3600',
       },
-      body: html,
+      body: page.html,
     };
   } catch (error) {
-    // Never fail the page load over a DB/SEO-tag hiccup — fall back to the
-    // generic template so the SPA still renders client-side.
+    // A DB/SEO-tag hiccup must not hand Google the bare shell with a 200:
+    // its title and canonical are the homepage's, so Google would treat this
+    // page as a duplicate of /. A 503 asks crawlers to retry; visitors still
+    // get the shell and the SPA renders client-side.
     console.error('SEO render failed for', event.path, error);
-    return {
-      statusCode: 200,
-      headers: { 'Content-Type': 'text/html; charset=UTF-8' },
-      body: template,
-    };
+    return temporarilyUnavailable(withoutCanonical(template));
   }
 };

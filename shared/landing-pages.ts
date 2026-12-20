@@ -314,13 +314,50 @@ export function parseComparisonSlug(
   return null;
 }
 
+// A comparison page is only worth indexing when we can line up enough of the
+// two phones' key specs. Pages where one side is mostly "-" read as thin,
+// auto-generated content and pull down how Google rates the whole site.
+export const MIN_SHARED_SPECS_FOR_COMPARISON = 5;
+
+function knownKeySpecs(phone: PhoneLike): Set<string> {
+  const known = new Set<string>();
+  if (getPricePkr(phone)) known.add("price");
+  if (readableReleaseDate(phone)) known.add("released");
+  if (screenInches(phone)) known.add("screen");
+  if (processorName(phone)) known.add("processor");
+  if (ramGb(phone)) known.add("ram");
+  if (storageGb(phone)) known.add("storage");
+  if (mainCameraMp(phone)) known.add("camera");
+  if (batteryMah(phone)) known.add("battery");
+  if (supports5G(phone) !== undefined) known.add("5g");
+  return known;
+}
+
+export function sharedKeySpecCount(a: PhoneLike, b: PhoneLike): number {
+  const knownB = knownKeySpecs(b);
+  let n = 0;
+  for (const key of Array.from(knownKeySpecs(a))) if (knownB.has(key)) n++;
+  return n;
+}
+
+export function isWorthComparing(a: PhoneLike, b: PhoneLike): boolean {
+  return sharedKeySpecCount(a, b) >= MIN_SHARED_SPECS_FOR_COMPARISON;
+}
+
+// Closest price rivals that also make a comparison worth reading.
+function comparableRivals(phone: PhoneLike, catalogue: PhoneLike[], limit: number): PhoneLike[] {
+  return findPriceRivals(phone, catalogue, limit * 4)
+    .filter((rival) => isWorthComparing(phone, rival))
+    .slice(0, limit);
+}
+
 // The comparisons we link to and list in the sitemap: each phone against its
 // closest rivals in price from other brands.
 export function suggestedComparisons(catalogue: PhoneLike[], perPhone = 3): { a: PhoneLike; b: PhoneLike; slug: string }[] {
   const seen = new Map<string, { a: PhoneLike; b: PhoneLike; slug: string }>();
   for (const phone of catalogue) {
     if (deviceType(phone) === "wearable") continue;
-    for (const rival of findPriceRivals(phone, catalogue, perPhone)) {
+    for (const rival of comparableRivals(phone, catalogue, perPhone)) {
       const slug = comparisonSlug(phone, rival);
       if (!seen.has(slug)) {
         const [a, b] = phone.slug < rival.slug ? [phone, rival] : [rival, phone];
@@ -333,7 +370,7 @@ export function suggestedComparisons(catalogue: PhoneLike[], perPhone = 3): { a:
 
 export function comparisonsForPhone(phone: PhoneLike, catalogue: PhoneLike[], limit = 3): PhoneLike[] {
   if (deviceType(phone) === "wearable") return [];
-  return findPriceRivals(phone, catalogue, limit);
+  return comparableRivals(phone, catalogue, limit);
 }
 
 export interface CompareRow {
@@ -352,6 +389,9 @@ export interface ComparisonContent {
   b: PhoneLike;
   slug: string;
   path: string;
+  // False when too few key specs are known for both phones: the page still
+  // works for visitors but is kept out of Google's index and the sitemap.
+  indexable: boolean;
   title: string;
   h1: string;
   description: string;
@@ -536,6 +576,7 @@ export function buildComparison(a: PhoneLike, b: PhoneLike, catalogue: PhoneLike
     b,
     slug,
     path: `/compare/${slug}`,
+    indexable: isWorthComparing(a, b),
     title,
     h1,
     description,

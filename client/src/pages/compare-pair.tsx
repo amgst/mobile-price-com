@@ -99,6 +99,7 @@ export default function ComparePair() {
         title={`${content.title} | Mobile Price`}
         description={content.description}
         canonical={content.path}
+        noIndex={!content.indexable}
         ogImage={(a as any).imageUrl || undefined}
         jsonLd={faqSchema ? [faqSchema] : undefined}
       />

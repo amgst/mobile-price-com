@@ -409,6 +409,7 @@ function renderComparisonTags(c: ComparisonContent, baseUrl: string): HeadTags {
     title: `${c.title} | Mobile Price`,
     description: c.description,
     canonical: `${baseUrl}${c.path}`,
+    noindex: !c.indexable,
     ogImage: (c.a as any).imageUrl || `${baseUrl}/images/og-default-mobile.jpg`,
     jsonLd,
     bodyHtml:
@@ -845,6 +846,10 @@ function applyHeadTags(html: string, tags: HeadTags): string {
   return result;
 }
 
+export function withoutCanonical(html: string): string {
+  return html.replace(/<link rel="canonical" href=".*?"\s*\/?>/s, "");
+}
+
 // Injects real markup into the empty #root shell so bots/clients that don't
 // run the SPA's JS see the page's content. React's createRoot().render()
 // overwrites this on mount rather than reconciling against it, so a mismatch
@@ -879,8 +884,12 @@ export async function renderSeoPage(
     const withHead = applyHeadTags(html, tags);
     return { html: injectBodyHtml(withHead, baseLinks + tags.bodyHtml), status: tags.status ?? 200 };
   } catch (error) {
+    // Serving the bare shell here would hand Google a copy of the homepage
+    // (same title, canonical pointing at /) and it would fold this page into
+    // the homepage. A 503 tells crawlers to come back later instead; visitors
+    // still get the shell and the app renders in their browser.
     console.error("SEO injection failed for", req.path, error);
-    return { html, status: 200 };
+    return { html: withoutCanonical(html), status: 503 };
   }
 }
 
@@ -908,7 +917,12 @@ export function registerSeoPageRoutes(app: Express) {
     try {
       const template = readTemplate();
       const page = await renderSeoPage(template, req);
-      res.status(page.status).set({ "Content-Type": "text/html" }).end(page.html);
+      const headers: Record<string, string> = { "Content-Type": "text/html" };
+      if (page.status === 503) {
+        headers["Retry-After"] = "120";
+        headers["Cache-Control"] = "no-store";
+      }
+      res.status(page.status).set(headers).end(page.html);
     } catch (error) {
       console.error("Failed to serve SEO-rendered page:", error);
       res.status(500).send("Internal server error");

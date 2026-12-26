@@ -1,9 +1,5 @@
-import { Handler } from '@netlify/functions';
-import pkg from "pg";
-const { Pool } = pkg;
-import { drizzle } from "drizzle-orm/node-postgres";
-import * as schema from "../../shared/schema.ts";
-import { eq, like, ilike, or, and, sql, desc } from "drizzle-orm";
+import type { Handler, HandlerEvent, HandlerResponse } from '@netlify/functions';
+import { eq, ilike, or, and, sql, desc } from "drizzle-orm";
 import { brands, mobiles, users, usedListings, blogPosts, insertUsedListingSchema, insertMobileSchema, insertBrandSchema } from "../../shared/schema.ts";
 import { generateSitemapEntries, generateSitemapXML } from "../../client/src/components/seo/sitemap-generator.js";
 import jwt from 'jsonwebtoken';
@@ -12,34 +8,8 @@ import { aiService } from "../../server/ai-service.ts";
 import { extractDraftFromUrl, mirrorImagesToR2 } from "../../server/data-import/url-import-service.ts";
 import { generateBlogPost, type BlogGeneratorDataSource } from "../../server/blog/blog-generator.ts";
 import { indexablePricePages, pricePagePath } from "../../shared/landing-pages.ts";
+import { getDb, cachedLists, databaseLists, cdnCacheHeaders, purgePublicCache } from "../../server/netlify-data.ts";
 import { brandDisplayName, fullPhoneName, getPricePkr, isEstimatedPrice, formatPkr } from "../../shared/phone-content.ts";
-
-// Database connection
-const createDbConnection = () => {
-  console.log('Checking DATABASE_URL...');
-  if (!process.env.DATABASE_URL) {
-    console.error('DATABASE_URL is not set in environment variables');
-    throw new Error("DATABASE_URL must be set");
-  }
-  
-  console.log('DATABASE_URL found, length:', process.env.DATABASE_URL.length);
-  console.log('Creating connection pool...');
-
-  const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: {
-      rejectUnauthorized: false
-    },
-    max: 1,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000,
-    acquireTimeoutMillis: 10000,
-    createTimeoutMillis: 10000,
-  });
-  
-  console.log('Pool created, initializing drizzle...');
-  return drizzle(pool, { schema });
-};
 
 // JWT secret (in production, use environment variable)
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
@@ -58,6 +28,26 @@ const response = (statusCode: number, body: any, cookie?: string) => ({
   body: JSON.stringify(body),
 });
 
+// Which query parameters and cookies change a public response. A signed-in admin
+// gets a separate, uncached copy so that edits show up immediately.
+const PUBLIC_VARY = 'query=brand|featured|q|city|search,cookie=auth-token';
+// The full lists ignore every other parameter, so /mobiles?search=x must not
+// make the CDN store (and the database send) another copy of the catalogue.
+const LIST_VARY = 'query=brand|featured,cookie=auth-token';
+
+const publicResponse = (body: any, isAdmin: boolean, vary = PUBLIC_VARY) => {
+  const res = response(200, body);
+  return {
+    ...res,
+    headers: {
+      ...res.headers,
+      ...(isAdmin
+        ? { 'Cache-Control': 'no-store' }
+        : { 'Cache-Control': 'public, max-age=0, must-revalidate', ...cdnCacheHeaders(vary) }),
+    },
+  };
+};
+
 // Helper to extract JWT from cookies
 const extractTokenFromCookies = (cookieHeader: string | undefined): string | null => {
   if (!cookieHeader) return null;
@@ -75,7 +65,34 @@ const verifyToken = (token: string): any => {
   }
 };
 
+// Admin calls that don't change anything the public site shows.
+const READ_ONLY_ADMIN_POSTS = [
+  '/admin/import/mirror-images',
+  '/admin/ai/enhance-mobile',
+  '/admin/ai/detailed-specs',
+  '/admin/ai/listing-description',
+  '/admin/ai/listing-image',
+];
+
+const apiPath = (event: HandlerEvent) =>
+  // Requests arrive either directly (/.netlify/functions/api/brands) or proxied
+  // via the /api/* redirect, where event.path keeps the original /api/brands —
+  // strip whichever prefix is present so both entry points route identically.
+  event.path.replace('/.netlify/functions/api', '').replace(/^\/api(?=\/|$)/, '');
+
 export const handler: Handler = async (event, context) => {
+  const res = await handleRequest(event);
+  const path = apiPath(event);
+  const changedData =
+    path.startsWith('/admin/') &&
+    !['GET', 'OPTIONS'].includes(event.httpMethod) &&
+    !READ_ONLY_ADMIN_POSTS.includes(path) &&
+    res.statusCode < 300;
+  if (changedData) await purgePublicCache(context);
+  return res;
+};
+
+const handleRequest = async (event: HandlerEvent): Promise<HandlerResponse> => {
   console.log('Function invoked:', {
     path: event.path,
     method: event.httpMethod,
@@ -87,125 +104,91 @@ export const handler: Handler = async (event, context) => {
     return response(200, {});
   }
 
-  // Requests arrive either directly (/.netlify/functions/api/brands) or proxied
-  // via the /api/* redirect, where event.path keeps the original /api/brands —
-  // strip whichever prefix is present so both entry points route identically.
-  const path = event.path.replace('/.netlify/functions/api', '').replace(/^\/api(?=\/|$)/, '');
+  const path = apiPath(event);
   const method = event.httpMethod;
   
   console.log('Processing request:', { path, method });
   
   try {
-    console.log('Creating database connection...');
-    const db = createDbConnection();
-    console.log('Database connection created successfully');
+    const db = getDb();
+    const token = extractTokenFromCookies(event.headers.cookie);
+    const isAuthenticated = !!(token && verifyToken(token));
+    const lists = isAuthenticated ? databaseLists : cachedLists(event.headers);
 
-    // Routes
+    // The full lists come straight from the database and are cached by the CDN.
+    // Every other public phone, brand and blog route is worked out from them.
     if (path === '/brands' && method === 'GET') {
-      // Include the real number of phones per brand, matching the Express server.
-      const allBrands = await db
-        .select({
-          id: brands.id,
-          name: brands.name,
-          slug: brands.slug,
-          logo: brands.logo,
-          description: brands.description,
-          isVisible: brands.isVisible,
-          createdAt: brands.createdAt,
-          phoneCount: sql<string>`CAST(COUNT(${mobiles.id}) AS TEXT)`.as('phoneCount'),
-        })
-        .from(brands)
-        .leftJoin(mobiles, eq(brands.slug, mobiles.brand))
-        .groupBy(brands.id, brands.name, brands.slug, brands.logo, brands.description, brands.isVisible, brands.createdAt)
-        .orderBy(brands.name);
-      return response(200, allBrands);
+      return publicResponse(await databaseLists.brands(), isAuthenticated, LIST_VARY);
     }
 
     if (path === '/mobiles' && method === 'GET') {
       const brandParam = event.queryStringParameters?.brand;
       const featuredParam = event.queryStringParameters?.featured;
-      
+
       if (brandParam) {
-        const brandMobiles = await db.select().from(mobiles).where(eq(mobiles.brand, brandParam));
-        return response(200, brandMobiles);
+        const brandMobiles = (await lists.mobiles()).filter((m) => m.brand === brandParam);
+        return publicResponse(brandMobiles, isAuthenticated, LIST_VARY);
       }
-      
+
       if (featuredParam === 'true') {
-        const featuredMobiles = await db.select().from(mobiles).limit(6);
-        return response(200, featuredMobiles);
+        return publicResponse((await lists.mobiles()).slice(0, 6), isAuthenticated, LIST_VARY);
       }
-      
-      const allMobiles = await db.select().from(mobiles);
-      return response(200, allMobiles);
+
+      return publicResponse(await databaseLists.mobiles(), isAuthenticated, LIST_VARY);
     }
 
     if (path.startsWith('/brands/') && method === 'GET') {
       const brandSlug = path.split('/')[2];
-      const brand = await db.select().from(brands).where(eq(brands.slug, brandSlug)).limit(1);
-      
-      if (brand.length === 0) {
+      const brand = (await lists.brands()).find((b) => b.slug === brandSlug);
+      if (!brand) {
         return response(404, { message: 'Brand not found' });
       }
-      
-      return response(200, brand[0]);
+      return publicResponse(brand, isAuthenticated);
     }
 
     if (path.startsWith('/mobiles/brand/') && method === 'GET') {
       const brandSlug = path.split('/')[3];
-      const brandMobiles = await db.select().from(mobiles).where(eq(mobiles.brand, brandSlug));
-      return response(200, brandMobiles);
+      return publicResponse((await lists.mobiles()).filter((m) => m.brand === brandSlug), isAuthenticated);
     }
 
     if (path.startsWith('/mobiles/') && path.split('/').length === 4 && method === 'GET') {
       const [, , brandSlug, mobileSlug] = path.split('/');
-      const mobile = await db.select().from(mobiles)
-        .where(and(eq(mobiles.brand, brandSlug), eq(mobiles.slug, mobileSlug)))
-        .limit(1);
-      
-      if (mobile.length === 0) {
+      const mobile = (await lists.mobiles()).find((m) => m.brand === brandSlug && m.slug === mobileSlug);
+      if (!mobile) {
         return response(404, { message: 'Mobile not found' });
       }
-      
-      return response(200, mobile[0]);
+      return publicResponse(mobile, isAuthenticated);
     }
 
     if (path === '/search' && method === 'GET') {
       const query = event.queryStringParameters?.q || '';
-      
+
       if (!query) {
         return response(400, { message: 'Query parameter q is required' });
       }
 
-      const searchResults = await db.select().from(mobiles)
-        .where(
-          or(
-            like(mobiles.name, `%${query}%`),
-            like(mobiles.brand, `%${query}%`),
-            like(mobiles.model, `%${query}%`)
-          )
-        );
-
-      return response(200, searchResults);
+      const searchResults = (await lists.mobiles()).filter((m) =>
+        [m.name, m.brand, m.model].some((value) => value?.includes(query)),
+      );
+      return publicResponse(searchResults, isAuthenticated);
     }
 
     if (path === '/featured' && method === 'GET') {
-      const featuredMobiles = await db.select().from(mobiles).limit(6);
-      return response(200, featuredMobiles);
+      return publicResponse((await lists.mobiles()).slice(0, 6), isAuthenticated);
     }
 
     // Blog (public)
     if (path === '/blog' && method === 'GET') {
-      const posts = await db.select().from(blogPosts).orderBy(desc(blogPosts.publishedAt));
-      return response(200, posts);
+      return publicResponse(await databaseLists.posts(), isAuthenticated, LIST_VARY);
     }
 
     if (path.startsWith('/blog/') && method === 'GET') {
       const slug = path.split('/')[2];
-      const [post] = await db.select().from(blogPosts).where(eq(blogPosts.slug, slug)).limit(1);
+      const post = (await lists.posts()).find((p) => p.slug === slug);
       if (!post) {
         return response(404, { message: 'Blog post not found' });
       }
-      return response(200, post);
+      return publicResponse(post, isAuthenticated);
     }
 
     // Image upload signing (public - used by the sell-your-phone form)
@@ -246,7 +229,7 @@ export const handler: Handler = async (event, context) => {
         .from(usedListings)
         .where(and(...conditions))
         .orderBy(desc(usedListings.createdAt));
-      return response(200, results);
+      return publicResponse(results, isAuthenticated);
     }
 
     if (path === '/listings' && method === 'POST') {
@@ -271,15 +254,15 @@ export const handler: Handler = async (event, context) => {
       if (listing.length === 0) {
         return response(404, { message: 'Listing not found' });
       }
-      return response(200, listing[0]);
+      return publicResponse(listing[0], isAuthenticated);
     }
 
     // Sitemap XML endpoint
     if (path === '/sitemap.xml' && method === 'GET') {
       const [allMobiles, allBrands, allPosts] = await Promise.all([
-        db.select().from(mobiles),
-        db.select().from(brands),
-        db.select().from(blogPosts),
+        lists.mobiles(),
+        lists.brands(),
+        lists.posts(),
       ]);
 
       const entries = generateSitemapEntries(allMobiles, allBrands, allPosts);
@@ -290,6 +273,7 @@ export const handler: Handler = async (event, context) => {
         headers: {
           'Content-Type': 'application/xml',
           'Cache-Control': 'public, max-age=86400',
+          ...cdnCacheHeaders(PUBLIC_VARY),
           'Access-Control-Allow-Origin': '*'
         },
         body: xml
@@ -343,7 +327,7 @@ Sitemap: ${baseUrl}/sitemap.xml`;
     // llms.txt: a plain-text guide for AI assistants to what the site covers.
     if (path === '/llms.txt' && method === 'GET') {
       const baseUrl = 'https://mobile-price.com';
-      const rows = (await db.select().from(mobiles)).filter((m: any) => m.slug && m.brand && m.name);
+      const rows = (await lists.mobiles()).filter((m: any) => m.slug && m.brand && m.name);
       const brandSlugs = Array.from(new Set(rows.map((m: any) => m.brand as string))).sort();
       const phoneLines = rows
         .sort((a: any, b: any) => String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')))
@@ -378,15 +362,13 @@ Sitemap: ${baseUrl}/sitemap.xml`;
       ].join('\n');
       return {
         statusCode: 200,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...cdnCacheHeaders(PUBLIC_VARY) },
         body,
       };
     }
 
     // Auth endpoints with JWT
     if (path === '/auth/status' && method === 'GET') {
-      const token = extractTokenFromCookies(event.headers.cookie);
-      
       if (token) {
         const decoded = verifyToken(token);
         if (decoded) {
@@ -428,9 +410,6 @@ Sitemap: ${baseUrl}/sitemap.xml`;
     }
 
     // Admin routes (require authentication)
-    const token = extractTokenFromCookies(event.headers.cookie);
-    const isAuthenticated = token && verifyToken(token);
-
     if (path.startsWith('/admin/') && !isAuthenticated) {
       return response(401, { message: 'Unauthorized' });
     }

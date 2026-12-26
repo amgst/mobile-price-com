@@ -1,12 +1,7 @@
 import { Handler } from '@netlify/functions';
 import { existsSync, readFileSync } from "fs";
 import path from "path";
-import pkg from "pg";
-const { Pool } = pkg;
-import { drizzle } from "drizzle-orm/node-postgres";
-import * as schema from "../../shared/schema.ts";
-import { eq, and } from "drizzle-orm";
-import { brands, mobiles, blogPosts } from "../../shared/schema.ts";
+import { cachedLists, cdnCacheHeaders } from "../../server/netlify-data.ts";
 import { renderSeoPage, withoutCanonical, type HeadTagsDataSource } from "../../server/seo-render.ts";
 
 // Every page route (product pages, brand pages, everything else /* falls
@@ -14,29 +9,6 @@ import { renderSeoPage, withoutCanonical, type HeadTagsDataSource } from "../../
 // <title>/description/canonical/JSON-LD instead of the static index.html
 // shell — without that, every page reported the same canonical URL as the
 // homepage and Google collapsed them all into ~2 indexed pages.
-
-// Created once per warm function container and reused across invocations —
-// creating a new Pool per request (as this used to) leaks a Postgres
-// connection on every call since it's never closed, exhausting Neon's
-// connection limit under sustained crawl traffic and forcing every
-// subsequent request into the no-DB fallback below.
-let cachedDb: ReturnType<typeof drizzle<typeof schema>> | null = null;
-
-const getDb = () => {
-  if (cachedDb) return cachedDb;
-  if (!process.env.DATABASE_URL) {
-    throw new Error("DATABASE_URL must be set");
-  }
-  const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
-    max: 3,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000,
-  });
-  cachedDb = drizzle(pool, { schema });
-  return cachedDb;
-};
 
 // The page shell (index.html) names the hashed JS/CSS files of the current
 // deploy. If a warm container keeps an older copy, every page it renders points
@@ -111,28 +83,31 @@ export const handler: Handler = async (event) => {
   }
 
   try {
-    const db = getDb();
+    // Built from the CDN-cached lists, so rendering a page (or answering a bot
+    // that asks for one that doesn't exist) normally doesn't touch the database.
+    const lists = cachedLists(event.headers);
+    let incomplete = false;
     const dataSource: HeadTagsDataSource = {
       async getMobileBySlug(brandSlug, mobileSlug) {
-        const [mobile] = await db
-          .select()
-          .from(mobiles)
-          .where(and(eq(mobiles.brand, brandSlug), eq(mobiles.slug, mobileSlug)));
-        return mobile;
+        return (await lists.mobiles()).find((m) => m.brand === brandSlug && m.slug === mobileSlug);
       },
       async getBrandBySlug(brandSlug) {
-        const [brand] = await db.select().from(brands).where(eq(brands.slug, brandSlug));
-        return brand;
+        return (await lists.brands()).find((b) => b.slug === brandSlug);
       },
       async getMobilesByBrand(brandSlug) {
-        return await db.select().from(mobiles).where(eq(mobiles.brand, brandSlug));
+        return (await lists.mobiles()).filter((m) => m.brand === brandSlug);
       },
       async getBlogPostBySlug(slug) {
-        const [post] = await db.select().from(blogPosts).where(eq(blogPosts.slug, slug));
-        return post;
+        return (await lists.posts()).find((p) => p.slug === slug);
       },
       async getAllMobiles() {
-        return await db.select().from(mobiles);
+        try {
+          return await lists.mobiles();
+        } catch (error) {
+          // The page still renders without the phone lists; don't cache that version.
+          incomplete = true;
+          throw error;
+        }
       },
     };
 
@@ -143,7 +118,11 @@ export const handler: Handler = async (event) => {
       statusCode: page.status,
       headers: {
         'Content-Type': 'text/html; charset=UTF-8',
-        'Cache-Control': 'public, max-age=60, s-maxage=3600',
+        // Pages depend only on the path. Naming one unused parameter stops
+        // ?fbclid=… and the like from each storing their own copy.
+        ...(incomplete
+          ? { 'Cache-Control': 'no-store' }
+          : { 'Cache-Control': 'public, max-age=60', ...cdnCacheHeaders('query=_') }),
       },
       body: page.html,
     };

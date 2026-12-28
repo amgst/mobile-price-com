@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/layout/load-error";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
@@ -16,7 +17,7 @@ import NotFound from "@/pages/not-found";
 export default function ComparePair() {
   const { pair } = useParams<{ pair: string }>();
 
-  const { data: catalogue, isLoading } = useQuery<Mobile[]>({
+  const { data: catalogue, isLoading, error } = useQuery<Mobile[]>({
     queryKey: ["/api/mobiles"],
   });
 
@@ -39,6 +40,7 @@ export default function ComparePair() {
     );
   }
 
+  if (error) return <LoadError />;
   if (!content) return <NotFound />;
 
   const { a, b } = content;

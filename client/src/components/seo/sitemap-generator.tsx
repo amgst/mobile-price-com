@@ -37,11 +37,13 @@ export function generateSitemapEntries(mobiles: any[], brands: any[], blogPosts:
   // Home page
   add('/', latest([...allMobileDates, ...blogDates]), 'daily', 1.0);
 
-  // Brand pages: changed whenever one of their phones changed
+  // Brand pages: changed whenever one of their phones changed. A brand without
+  // phones is an empty page (and noindex), so it isn't listed.
   validBrands.forEach((brand) => {
     const dates = validMobiles
       .filter((m) => String(m.brand).toLowerCase() === String(brand.slug).toLowerCase())
       .map(mobileDate);
+    if (!dates.length) return;
     add(`/${brand.slug}`, latest([...dates, toIso(brand.createdAt)]), 'weekly', 0.8);
   });
 

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/layout/load-error";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
@@ -19,7 +20,7 @@ export default function PriceBand() {
   const slug = location.split("?")[0].replace(/^\/+|\/+$/g, "");
   const def = findPricePage(slug);
 
-  const { data: catalogue, isLoading } = useQuery<Mobile[]>({
+  const { data: catalogue, isLoading, error } = useQuery<Mobile[]>({
     queryKey: ["/api/mobiles"],
   });
 
@@ -29,6 +30,7 @@ export default function PriceBand() {
   );
 
   if (!def || !page) return <NotFound />;
+  if (error) return <LoadError />;
 
   const path = pricePagePath(def);
   const breadcrumbs = [

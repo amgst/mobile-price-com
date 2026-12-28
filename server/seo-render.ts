@@ -245,6 +245,8 @@ export interface HeadTagsDataSource {
   getBrandBySlug(brandSlug: string): Promise<any>;
   getMobilesByBrand(brandSlug: string): Promise<any[]>;
   getBlogPostBySlug(slug: string): Promise<any>;
+  // Used phones currently for sale (approved listings only).
+  getApprovedUsedListings(): Promise<any[]>;
   // Optional so older callers keep working; without it phone pages simply
   // skip the "similar price" sections.
   getAllMobiles?(): Promise<any[]>;
@@ -315,7 +317,6 @@ const STATIC_PAGES: Record<string, { title: string; description: string; h1: str
 // Sub-paths that the client router also serves under a static top-level page.
 const STATIC_SUBPATHS: Record<string, (rest: string[]) => boolean> = {
   admin: (rest) => rest.length === 1 && ["import", "blog", "login"].includes(rest[0]),
-  "used-phones": (rest) => rest.length === 1,
 };
 
 function notFoundTags(baseUrl: string, reqPath: string): HeadTags {
@@ -482,15 +483,55 @@ function renderPricePageTags(page: PricePageContent, baseUrl: string): HeadTags 
   };
 }
 
+// For pages that are nothing without the phone list. A failed read must throw
+// (and become a 503): with an empty list every comparison would answer 404 and
+// every budget page would say "no phones", telling Google to drop real pages.
 async function loadCatalogue(dataSource: HeadTagsDataSource): Promise<any[]> {
   if (!dataSource.getAllMobiles) return [];
+  const rows = await dataSource.getAllMobiles();
+  // A row saved without a slug, brand or name has no page to link to.
+  return rows.filter((m: any) => m && m.slug && m.brand && m.name);
+}
+
+// For pages that still make sense without the phone list.
+async function loadCatalogueIfAvailable(dataSource: HeadTagsDataSource): Promise<any[]> {
   try {
-    const rows = await dataSource.getAllMobiles();
-    // A row saved without a slug, brand or name has no page to link to.
-    return rows.filter((m: any) => m && m.slug && m.brand && m.name);
+    return await loadCatalogue(dataSource);
   } catch {
     return [];
   }
+}
+
+function listingName(listing: any): string {
+  return `${listing.brand} ${listing.model}`;
+}
+
+function renderListingTags(listing: any, baseUrl: string): HeadTags {
+  const name = listingName(listing);
+  const place = listing.city ? ` in ${listing.city}` : "";
+  return {
+    title: `Used ${name} for Sale${place} | Mobile Price`,
+    description: `Used ${name} in ${String(listing.condition).toLowerCase()} condition for sale at ${listing.price}${place}.`,
+    canonical: `${baseUrl}/used-phones/${listing.id}`,
+    ogImage: String(listing.images?.[0] || "").startsWith("http") ? listing.images[0] : `${baseUrl}/images/og-default-mobile.jpg`,
+    jsonLd: [],
+    bodyHtml:
+      `<nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/used-phones">Used Phones</a></nav>` +
+      `<h1>Used ${escapeHtml(name)} for sale</h1>` +
+      `<p>Price: ${escapeHtml(listing.price)}. Condition: ${escapeHtml(listing.condition)}.${
+        listing.city ? ` City: ${escapeHtml(listing.city)}.` : ""
+      }</p>` +
+      (listing.description ? `<p>${escapeHtml(listing.description)}</p>` : ""),
+  };
+}
+
+function brandLinks(catalogue: any[]): string {
+  const counts = new Map<string, number>();
+  for (const m of catalogue) counts.set(m.brand, (counts.get(m.brand) || 0) + 1);
+  return Array.from(counts.keys())
+    .sort()
+    .map((b) => `<li><a href="/${escapeHtml(b)}">${escapeHtml(brandDisplayName(b))} mobile prices</a> (${counts.get(b)})</li>`)
+    .join("");
 }
 
 function newestFirst(a: any, b: any): number {
@@ -590,7 +631,7 @@ export async function resolveHeadTags(
     }
   });
 
-  if (segments.length === 0) return renderHomeTags(await loadCatalogue(dataSource), baseUrl);
+  if (segments.length === 0) return renderHomeTags(await loadCatalogueIfAvailable(dataSource), baseUrl);
 
   // Phone-vs-phone pages: /compare/<slug-a>-vs-<slug-b>
   if (segments[0] === "compare" && segments.length === 2) {
@@ -609,7 +650,13 @@ export async function resolveHeadTags(
     }
   }
 
-  const staticPage = STATIC_PAGES[segments[0]];
+  // One used phone. Sold, removed and made-up ids are a real 404.
+  if (segments[0] === "used-phones" && segments.length === 2) {
+    const listing = (await dataSource.getApprovedUsedListings()).find((l) => l.id === segments[1]);
+    return listing ? renderListingTags(listing, baseUrl) : notFoundTags(baseUrl, reqPath);
+  }
+
+  const staticPage = Object.prototype.hasOwnProperty.call(STATIC_PAGES, segments[0]) ? STATIC_PAGES[segments[0]] : undefined;
   if (staticPage) {
     const rest = segments.slice(1);
     if (rest.length > 0 && !(STATIC_SUBPATHS[segments[0]]?.(rest))) {
@@ -617,8 +664,24 @@ export async function resolveHeadTags(
     }
     const isSub = rest.length > 0;
     let extra = "";
+    let noindex = staticPage.noindex;
+    if (segments[0] === "used-phones") {
+      const listings = await dataSource.getApprovedUsedListings();
+      if (listings.length) {
+        extra = `<h2>Phones for sale</h2><ul>${listings
+          .map((l) => `<li><a href="/used-phones/${escapeHtml(l.id)}">${escapeHtml(listingName(l))}</a> - ${escapeHtml(l.price)}</li>`)
+          .join("")}</ul>`;
+      } else {
+        // "No phones found" on a normal page is what Google calls a soft 404.
+        noindex = true;
+      }
+    }
+    if (segments[0] === "brands" || segments[0] === "sitemap") {
+      const links = brandLinks(await loadCatalogueIfAvailable(dataSource));
+      if (links) extra = `<h2>Mobile phone brands</h2><ul>${links}</ul>`;
+    }
     if (!isSub && (segments[0] === "compare" || segments[0] === "mobiles")) {
-      const catalogue = await loadCatalogue(dataSource);
+      const catalogue = await loadCatalogueIfAvailable(dataSource);
       if (segments[0] === "compare") {
         const pairs = suggestedComparisons(catalogue, 2).slice(0, 60);
         if (pairs.length) {
@@ -644,7 +707,7 @@ export async function resolveHeadTags(
       ogImage: `${baseUrl}/images/og-default.jpg`,
       jsonLd: [],
       bodyHtml: isSub ? "" : `<h1>${escapeHtml(staticPage.h1)}</h1><p>${escapeHtml(staticPage.description)}</p>${extra}`,
-      noindex: staticPage.noindex,
+      noindex,
     };
   }
 
@@ -776,6 +839,9 @@ export async function resolveHeadTags(
       title: generateBrandTitle(brand, mobiles.length),
       description: generateBrandDescription(brand, mobiles),
       canonical,
+      // A brand we list no phones for is an empty page: Google reports those as
+      // soft 404s. It becomes indexable again as soon as it has a phone.
+      noindex: mobiles.length === 0,
       ogImage: `${baseUrl}/images/og-default.jpg`,
       jsonLd: [
         generateCollectionPageSchema(brand, mobiles, baseUrl),

@@ -100,6 +100,9 @@ export const handler: Handler = async (event) => {
       async getBlogPostBySlug(slug) {
         return (await lists.posts()).find((p) => p.slug === slug);
       },
+      async getApprovedUsedListings() {
+        return await lists.listings();
+      },
       async getAllMobiles() {
         try {
           return await lists.mobiles();

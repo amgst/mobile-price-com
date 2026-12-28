@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useParams, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { LoadError, isNotFoundError } from "@/components/layout/load-error";
 import { Helmet } from "react-helmet-async";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
@@ -28,6 +29,8 @@ function UsedPhoneDetailPage() {
       </div>
     );
   }
+
+  if (error && !isNotFoundError(error)) return <LoadError />;
 
   if (error || !listing) {
     return (

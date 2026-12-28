@@ -1,5 +1,6 @@
 import { useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { LoadError, isNotFoundError } from "@/components/layout/load-error";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
@@ -11,7 +12,7 @@ import type { BlogPost } from "@shared/schema";
 export default function BlogPostPage() {
   const { slug } = useParams<{ slug: string }>();
 
-  const { data: post, isLoading } = useQuery<BlogPost>({
+  const { data: post, isLoading, error } = useQuery<BlogPost>({
     queryKey: ["/api/blog", slug],
     enabled: !!slug,
   });
@@ -35,6 +36,8 @@ export default function BlogPostPage() {
       </div>
     );
   }
+
+  if (error && !isNotFoundError(error)) return <LoadError />;
 
   if (!post) {
     return (

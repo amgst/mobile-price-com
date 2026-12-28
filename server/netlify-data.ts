@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { desc, eq, sql } from "drizzle-orm";
 import { purgeCache } from "@netlify/functions";
 import * as schema from "../shared/schema.ts";
-import { brands, mobiles, blogPosts } from "../shared/schema.ts";
+import { brands, mobiles, blogPosts, usedListings } from "../shared/schema.ts";
 
 // Shared by the Netlify functions. The database is on a plan with a monthly
 // transfer limit, so public reads go through Netlify's CDN: the full lists
@@ -43,9 +43,12 @@ const CACHE_TAG = "site-data";
 // a page can be built from a list that is itself nearly a day old. A new deploy
 // clears the cache at once.
 // "durable" shares one copy between all CDN locations.
+// After that day the old copy may still be served for a week while a new one is
+// fetched in the background, so a database outage doesn't have to turn pages
+// that were working into server errors.
 export function cdnCacheHeaders(vary: string): Record<string, string> {
   return {
-    "Netlify-CDN-Cache-Control": "public, durable, max-age=86400",
+    "Netlify-CDN-Cache-Control": "public, durable, max-age=86400, stale-while-revalidate=604800",
     "Netlify-Cache-Tag": CACHE_TAG,
     "Netlify-Vary": vary,
   };
@@ -73,6 +76,7 @@ export interface PublicLists {
   mobiles(): Promise<any[]>;
   brands(): Promise<any[]>;
   posts(): Promise<any[]>;
+  listings(): Promise<any[]>;
 }
 
 export const databaseLists: PublicLists = {
@@ -99,6 +103,13 @@ export const databaseLists: PublicLists = {
   },
   async posts() {
     return await getDb().select().from(blogPosts).orderBy(desc(blogPosts.publishedAt));
+  },
+  async listings() {
+    return await getDb()
+      .select()
+      .from(usedListings)
+      .where(eq(usedListings.status, "approved"))
+      .orderBy(desc(usedListings.createdAt));
   },
 };
 
@@ -128,5 +139,6 @@ export function cachedLists(headers: Record<string, string | undefined>): Public
     mobiles: load("mobiles", databaseLists.mobiles),
     brands: load("brands", databaseLists.brands),
     posts: load("blog", databaseLists.posts),
+    listings: load("listings", databaseLists.listings),
   };
 }

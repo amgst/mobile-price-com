@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from "react";
 import { useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/layout/load-error";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
@@ -50,7 +51,7 @@ export default function BrandCategory() {
     queryKey: ["/api/brands", brandSlug],
   });
 
-  const { data: mobiles, isLoading } = useQuery<Mobile[]>({
+  const { data: mobiles, isLoading, error } = useQuery<Mobile[]>({
     queryKey: [`/api/mobiles?brand=${brandSlug}`],
     enabled: !!brandSlug,
   });
@@ -154,6 +155,8 @@ export default function BrandCategory() {
     return <div>Brand not found</div>;
   }
 
+  if (error) return <LoadError />;
+
   // Generate rich structured data
   const organizationSchema = generateOrganizationSchema();
   const breadcrumbSchema = generateBreadcrumbSchema(breadcrumbs);
@@ -167,6 +170,7 @@ export default function BrandCategory() {
         title={`${brand?.name || brandSlug} Mobile Prices in Pakistan - ${mobiles?.length || 0} Models`}
         description={`Latest ${brand?.name || brandSlug} mobile prices in Pakistan. Compare ${mobiles?.length || 0} models by price and specifications.`}
         canonical={`/${brandSlug}`}
+        noIndex={mobiles?.length === 0}
         jsonLd={combinedSchema}
       />
       <RichMetaTags brand={brand} page="brand" />

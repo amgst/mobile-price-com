@@ -67,7 +67,7 @@ export default function Sitemap() {
               <section aria-labelledby="sitemap-brands-list">
                 <h2 id="sitemap-brands-list" className="text-xl font-semibold mb-4">Brands</h2>
                 <ul className="space-y-2 text-primary">
-                  {brands?.filter(b => b.isVisible !== false).map((brand) => (
+                  {brands?.filter(b => b.isVisible !== false && mobiles?.some(m => m.brand.toLowerCase() === b.slug.toLowerCase())).map((brand) => (
                     <li key={brand.id}>
                       <a href={`/${brand.slug}`} className="hover:underline" data-testid={`sitemap-brand-${brand.slug}`}>
                         {brand.name}

@@ -1,5 +1,6 @@
 import { Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { LoadError, isNotFoundError } from "@/components/layout/load-error";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
@@ -26,7 +27,7 @@ export default function MobileDetail() {
   const { brand: brandSlug, model: mobileSlug } = useParams<{ brand: string; model: string }>();
   const { isAuthenticated } = useAuth();
 
-  const { data: mobile, isLoading } = useQuery<Mobile>({
+  const { data: mobile, isLoading, error } = useQuery<Mobile>({
     queryKey: ["/api/mobiles", brandSlug, mobileSlug],
     enabled: !!brandSlug && !!mobileSlug,
   });
@@ -75,6 +76,8 @@ export default function MobileDetail() {
       </div>
     );
   }
+
+  if (error && !isNotFoundError(error)) return <LoadError />;
 
   if (!mobile) {
     return (
